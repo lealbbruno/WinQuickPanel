@@ -324,6 +324,55 @@ static class Brilho
     }
 }
 
+/* asks GitHub once a day whether there is a newer release; it only shows a button, nothing is installed by itself */
+static class Atualizacao
+{
+    public const string PROJETO = "https://github.com/lealbbruno/WinQuickPanel", PAGINA = PROJETO + "/releases/latest";
+    public static readonly Version Versao = Assembly.GetExecutingAssembly().GetName().Version;
+    public static volatile string Estado = ""; // procurando (checking), atual (up to date), nova (newer one available) or erro
+    static DateTime ultima = DateTime.MinValue;
+
+    public static void ProcurarAgora(Action mudou)
+    {
+        if (Estado == "procurando") return;
+        Estado = "procurando"; mudou();
+        System.Threading.Tasks.Task.Run(() => { Procurar(); mudou(); });
+    }
+    public static void Iniciar(Action achou)
+    {
+        var t = new Thread(() =>
+        {
+            while (true)
+            {
+                if ((DateTime.UtcNow - ultima).TotalHours >= 24)
+                {
+                    string antes = Estado; Procurar();
+                    if (Estado == "nova") achou(); else Estado = antes; // only speaks up when there is something new
+                }
+                Thread.Sleep(3600000); // without internet, tries again in an hour
+            }
+        });
+        t.IsBackground = true; t.Start();
+    }
+    static void Procurar()
+    {
+        try { Estado = TemNova() ? "nova" : "atual"; ultima = DateTime.UtcNow; }
+        catch (Exception e) { Estado = "erro"; Log.Escrever("update: " + e.Message); }
+    }
+    static bool TemNova()
+    {
+        System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+        // the page redirects to the latest release; unlike the API, it has no hourly limit per address
+        var w = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(PAGINA);
+        w.Method = "HEAD"; w.AllowAutoRedirect = false; w.UserAgent = "WinQuickPanel"; w.Timeout = 15000;
+        using (var r = w.GetResponse())
+        {
+            string destino = r.Headers["Location"] ?? ""; Version v;
+            return Version.TryParse(destino.Substring(destino.LastIndexOf('/') + 1).TrimStart('v') + ".0", out v) && v > Versao;
+        }
+    }
+}
+
 static class Log
 {
     public static string Pasta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinQuickPanel");
@@ -1155,6 +1204,7 @@ class Painel : Form
     readonly Timer contagem = new Timer();
     readonly Timer medidor = new Timer();
     DateTime desligarEm = DateTime.MinValue; bool avisou;
+    public bool AbrirAoIniciar;
     int modo = -2, indo = -1; bool naTomada; // indo: Samsung mode being switched on (-1 = none)
     bool pronto, ocupado; string aviso = ""; DateTime escondidoEm = DateTime.MinValue;
 
@@ -1226,6 +1276,7 @@ class Painel : Form
                     if (!config.ContainsKey("iniciou")) { IniciarComWindows(true); config["iniciou"] = true; Salvar(); }
                 }
                 relogio.Start(); medidor.Start(); Vigiar();
+                if (teste == null) Atualizacao.Iniciar(() => BeginInvoke((Action)Enviar));
                 Desvio.AoClicar = () => BeginInvoke((Action)(() => { if (Visible) Esconder(); else { Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); } }));
                 Desvio.Ligado = teste == null && ComDesvio;
                 Desvio.Iniciar();
@@ -1483,7 +1534,7 @@ class Painel : Form
         var est = new Dic {
             { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "brilho", Brilho.Ler() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
-            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "desvio", ComDesvio },
+            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "nova", Atualizacao.Estado }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
             { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
@@ -1538,7 +1589,7 @@ class Painel : Form
         {
             var m = json.Deserialize<Dic>(texto);
             string a = (string)m["a"], v = m.ContainsKey("v") ? Convert.ToString(m["v"]) : "";
-            if (a == "pronto") { pronto = true; Enviar(); if (teste != null) Testar(); }
+            if (a == "pronto") { pronto = true; Enviar(); if (teste != null) Testar(); else if (AbrirAoIniciar) { AbrirAoIniciar = false; AbrirPeloAtalho(); } }
             else if (a == "altura") { ClientSize = new Size(ClientSize.Width, Escala(int.Parse(v))); if (Visible && teste == null) Posicionar(); }
             else if (a == "brilho") Brilho.Mudar(int.Parse(v));
             else if (a == "timer") { int min = int.Parse(v); if (min >= 1 && min <= 1440) LigarTimer(min * 60); }
@@ -1587,6 +1638,9 @@ class Painel : Form
                 LerMusica(350); // shows the new track right away
             }
             else if (a == "abrir" && (v.StartsWith("ms-settings:") || v.StartsWith("samsungsettings15:"))) { if (v.StartsWith("samsungsettings15:")) Samsung.Limpar(); Process.Start(v); Esconder(); }
+            else if (a == "procurar") Atualizacao.ProcurarAgora(() => BeginInvoke((Action)Enviar));
+            else if (a == "projeto") { Process.Start(Atualizacao.PROJETO); Esconder(); }
+            else if (a == "novaversao") { Process.Start(Atualizacao.PAGINA); Esconder(); }
             else if (a == "fechar") Esconder();
         }
         catch (Exception e) { Log.Escrever("message " + (texto.Contains("\"senha\"") ? "(contains a password)" : texto) + ": " + e); }
@@ -1806,7 +1860,7 @@ static class Programa
             Nativo.SetProcessDPIAware();
             Application.EnableVisualStyles();
             string teste = args.Length > 1 && args[0].StartsWith("--teste") ? args[1] : null;
-            var p = new Painel(teste);
+            var p = new Painel(teste) { AbrirAoIniciar = Array.IndexOf(args, "--open") >= 0 };
             var ctx = new ApplicationContext();
             p.Show();
             if (teste == null)

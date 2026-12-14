@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WinQuickPanel</title>
+<meta name="description" content="Quick controls for Windows 11 laptops, one click away in the tray.">
+<meta property="og:title" content="WinQuickPanel">
+<meta property="og:description" content="Quick controls for Windows 11 laptops, one click away in the tray.">
+<link rel="icon" href="images/logo.png">
+<style>
+:root{color-scheme:dark;--bg:#1f1f1f;--txt:#fff;--soft:#bdbdbd;--line:#3a3a3a;--link:#70c0fb}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{font:17px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--txt)}
+h1,h2{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-weight:600;text-wrap:balance;letter-spacing:-.02em}
+img{display:block;max-width:100%;height:auto}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+.wrap{max-width:1080px;margin:auto;padding-inline:24px}
+.get{display:inline-flex;align-items:center;gap:12px;background:#0a5fe0;color:#fff;text-decoration:none;font-weight:600;font-size:18px;padding:15px 26px;border-radius:10px;transition:background-color .15s}
+.get:hover{background:#084fbd}
+.get svg{width:20px;height:20px;flex:none}
+.note{color:var(--soft);font-size:15px}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px;padding-block:28px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+header{padding-top:64px;text-align:center}
+header h1{font-size:clamp(38px,6vw,62px);line-height:1.08;max-width:20ch;margin:22px auto 16px}
+header p{max-width:52ch;margin-inline:auto;color:var(--soft)}
+header .get{margin:28px 0 12px}
+.name{display:inline-flex;align-items:center;gap:12px;font-weight:600}
+.name img{width:40px}
+.desk{margin-top:48px;border-radius:14px;overflow:hidden;background:linear-gradient(160deg,#2a8bf7,#0a48c4 55%,#06246b);text-align:left}
+.desk .panel{width:min(680px,calc(100% - 24px));margin:56px 12px 12px auto;border-radius:10px;box-shadow:0 18px 50px #0008}
+.bar{background:#1b1b1bf2;display:flex;justify-content:flex-end;align-items:center;gap:16px;padding:9px 18px;font-size:13px}
+.bar img{width:22px}
+section{padding-block:72px 0}
+h2{font-size:32px;line-height:1.2;margin-bottom:24px}
+dl{display:grid;grid-template-columns:max-content 1fr;border-top:1px solid var(--line)}
+dt,dd{padding:14px 0;border-bottom:1px solid var(--line)}
+dt{font-weight:600;padding-right:48px}
+dd{color:var(--soft)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.two img{border-radius:10px;border:1px solid var(--line)}
+.two p{margin-top:12px;color:var(--soft)}
+.last{padding-bottom:72px}
+.last p{max-width:65ch;color:var(--soft)}
+.last p+p{margin-top:14px}
+@media(max-width:680px){.two,dl{grid-template-columns:1fr}dt{border:0;padding-bottom:0}dd{padding-top:2px}header{padding-top:40px}.desk .panel{margin-top:24px}}
+</style>
+</head>
+<body>
+<header class="wrap">
+<div class="name"><img src="images/logo.png" width="40" height="40" alt="">WinQuickPanel</div>
+<h1>Your laptop’s controls, one click away</h1>
+<p>Turn things on and off from the tray, without opening Settings. With extras for Samsung laptops.</p>
+<a class="get" href="https://github.com/lealbbruno/WinQuickPanel/releases/latest/download/WinQuickPanel-Setup.exe"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 18h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Windows 11</a>
+<p class="note">No administrator rights needed.</p>
+<div class="desk"><img class="panel" src="images/panel.png" width="1080" height="941" alt="Panel with Wi-Fi, Bluetooth, music, brightness, volume, performance modes and a shutdown timer"><div class="bar" aria-hidden="true"><img src="images/logo.png" alt=""></div></div>
+</header>
+<main class="wrap">
+<section><h2>What it controls</h2>
+<dl>
+<dt>Connections</dt><dd>Wi-Fi and Bluetooth, with the network and device lists and battery levels</dd>
+<dt>Music</dt><dd>Cover, title and playback buttons for whatever is playing</dd>
+<dt>Sound</dt><dd>Main volume and a separate volume for each app</dd>
+<dt>Display</dt><dd>Brightness, night light, dark theme and refresh rate</dd>
+<dt>Power</dt><dd>Display, sleep and hibernate timeouts, plugged in and on battery</dd>
+<dt>Shutdown timer</dt><dd>Turns the computer off after the time you pick</dd>
+<dt>Samsung laptops</dt><dd>Performance modes, battery protection, Dolby Atmos, camera block, HDR+, Vision Booster and USB charging</dd>
+</dl></section>
+<section class="two">
+<div><img src="images/mixer.png" width="1080" height="896" loading="lazy" alt="Volume sliders for each program"><p>Volume per app</p></div>
+<div><img src="images/other-laptops.png" width="1080" height="741" loading="lazy" alt="Panel without the Samsung features"><p>On other laptops, the Samsung buttons stay hidden</p></div>
+</section>
+<section class="last"><h2>Before you install</h2>
+<p>The program is not digitally signed, so Windows may show “Windows protected your PC”. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+<p>Tested on a Samsung Galaxy Book6 Pro with Windows in Portuguese. Other brands have only been simulated so far. <a href="https://github.com/lealbbruno/WinQuickPanel#compatibility">See compatibility</a>.</p></section>
+</main>
+<footer><div class="wrap"><a href="https://github.com/lealbbruno/WinQuickPanel">Source code</a> · <a href="https://github.com/lealbbruno/WinQuickPanel/issues">Report a problem</a><br>Independent project, not affiliated with Samsung or Microsoft.</div></footer>
+</body>
+</html>

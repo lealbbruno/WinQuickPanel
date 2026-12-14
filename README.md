@@ -1,8 +1,10 @@
-<p align="center"><img src="images/logo.png" width="110" alt=""></p>
+<p align="center"><img src="docs/images/logo.png" width="110" alt=""></p>
 <h1 align="center">WinQuickPanel</h1>
 <p align="center">Quick controls for Windows 11 laptops, one click away in the tray.</p>
 
-<p align="center"><img src="images/panel.png" width="640" alt="Panel with Wi-Fi, Bluetooth, music, brightness, volume, performance modes and a shutdown timer"></p>
+<p align="center"><a href="https://github.com/lealbbruno/WinQuickPanel/releases/latest/download/WinQuickPanel-Setup.exe"><img src="docs/images/download.svg" width="300" alt="Download for Windows 11"></a></p>
+
+<p align="center"><img src="docs/images/panel.png" width="640" alt="Panel with Wi-Fi, Bluetooth, music, brightness, volume, performance modes and a shutdown timer"></p>
 
 One click turns each feature on or off without opening Settings. Right-click a button to open its Settings page.
 
@@ -21,11 +23,11 @@ On Samsung laptops it also switches performance modes, each with its own timeout
 
 | Volume per app | On other laptops |
 |---|---|
-| <img src="images/mixer.png" alt="Volume sliders for each program"> | <img src="images/other-laptops.png" alt="Panel without the Samsung features"> |
+| <img src="docs/images/mixer.png" alt="Volume sliders for each program"> | <img src="docs/images/other-laptops.png" alt="Panel without the Samsung features"> |
 
 ## Install
 
-Download `WinQuickPanel-Setup.exe` from [Releases](../../releases) and run it. It installs for your user only, with no administrator rights.
+Download `WinQuickPanel-Setup.exe` from [Releases](https://github.com/lealbbruno/WinQuickPanel/releases/latest) and run it. It installs for your user only, with no administrator rights.
 
 The program is not digitally signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 
@@ -48,6 +50,7 @@ The panel looks for Samsung Settings and shows only what the laptop supports.
 - Samsung features work by operating Samsung Settings in the background, so switching modes takes a few seconds, and a Samsung update may break something.
 - In a browser, the site name (YouTube, Spotify...) is shown only if its tab has been in front. Otherwise the browser name is shown.
 - The refresh rate changes only when a single display is connected.
+- Once a day it asks GitHub whether there is a newer version and, if so, shows an **Update** button that opens the download page. You can also check by hand at the bottom of the window. Nothing is installed by itself. To update, run the new installer; your settings are kept.
 - Settings and log are stored in `%LOCALAPPDATA%\WinQuickPanel`. Uninstalling keeps them.
 
 ## Build
@@ -65,7 +68,8 @@ The program is created in `app`. To create the installer, open `installer.iss` i
 | `src/WinQuickPanel.cs` | The program |
 | `src/panel.html` | The interface, embedded in the program |
 | `build.ps1` | Builds the program |
-| `installer.iss` | Builds the installer |
+| `installer.iss`, `installer/` | Builds the installer |
+| `docs/` | Download page |
 
 Comments are in English; most names in the code are in Portuguese.
 

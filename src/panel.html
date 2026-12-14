@@ -151,6 +151,10 @@ option{background:#fff;color:#000}
 .opcao .sw.on:after{left:18px}
 .rodape{min-height:34px}
 .rodape .energia{padding-right:12px;border-right:1px solid var(--borda)}
+.creditos{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:24px;font-size:12px;color:var(--fraco)}
+.elo{background:none;border:0;color:inherit;text-decoration:underline;text-underline-offset:2px}
+.elo:hover{color:var(--txt)}
+.nova{background:var(--ac);color:var(--act);border:0;border-radius:var(--r);padding:3px 10px;font-size:12px}
 .rodape .ic{display:grid;place-items:center;height:24px}
 .pct{width:36px;text-align:right}
 .velha{opacity:.45}
@@ -159,6 +163,7 @@ option{background:#fff;color:#000}
 <body>
 <div id="painel"></div>
 <div class="rodape" id="rodape"></div>
+<div class="creditos" id="creditos"></div>
 <script>
 const PT=document.documentElement.lang.startsWith('pt'),T=(pt,en)=>PT?pt:en;
 const host=window.chrome&&window.chrome.webview;
@@ -233,10 +238,11 @@ function desenha(){
   <table><tr><th></th><th>${T('Na tomada','Plugged in')}</th><th>${T('Na bateria','On battery')}</th></tr>${Object.keys(NOMES).map(k=>`<tr><td>${NOMES[k]}</td><td>${seletor('ac',k)}</td><td>${seletor('dc',k)}</td></tr>`).join('')}</table>
   <div class="bloco"><div class="titulo">${T('Tema do painel','Panel theme')}</div>${seg([['win','Windows'],['t-mac',T('Vidro','Glass')],['t-neu',T('Relevo','Soft')],['t-oneui','Galaxy']],c.tema,'tema')}
   ${c.tema==='win'?seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro'):''}</div></div>`);
+ document.getElementById('creditos').innerHTML=`<span>WinQuickPanel ${E.versao} · ${T('por','by')} <button class="elo" data-a="projeto" title="${T('Abrir o projeto no GitHub','Open the project on GitHub')}">lealbbruno</button></span>`+(E.nova==='nova'?`<button class="nova" data-a="novaversao" title="${T('Abrir a página de download','Open the download page')}">${T('Atualizar','Update')}</button>`:E.nova==='procurando'?`<span>${T('Procurando...','Checking...')}</span>`:`<button class="elo" data-a="procurar">${E.nova==='atual'?T('Já é a versão mais nova','This is the latest version'):E.nova==='erro'?T('Não deu para verificar. Tentar de novo',"Couldn't check. Try again"):T('Procurar atualização','Check for updates')}</button>`);
  document.getElementById('rodape').innerHTML=`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span><span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
  mostrarRede();
  requestAnimationFrame(()=>{if(pagina)return;alturaPrincipal=document.getElementById('painel').offsetHeight;
-  enviar({a:'altura',v:Math.ceil(document.getElementById('rodape').getBoundingClientRect().bottom+16)})});
+  enviar({a:'altura',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)})});
 }
 const relogio=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
 const restante=()=>Math.max(0,Math.ceil((fimTimer-Date.now())/1000));
