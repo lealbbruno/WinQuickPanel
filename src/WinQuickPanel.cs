@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -533,6 +533,16 @@ static class Listas
         }
         if (nova) Netsh("wlan delete profile name=\"" + nome + "\""); // doesn't keep a wrong password stored
         return nova ? Idioma.T("Não conectou. Confira a senha", "Couldn't connect. Check the password") : Idioma.T("Não conectou", "Couldn't connect");
+    }
+
+    // deletes the saved network (and disconnects, if it's the one in use); "" on success
+    public static string EsquecerWifi(string nome)
+    {
+        if (nome.Contains("\"")) return Idioma.T("Essa rede tem um nome que o painel não consegue usar", "This network's name can't be used by the panel");
+        Netsh("wlan delete profile name=\"" + nome + "\"");
+        Thread.Sleep(800);
+        var r = Wifi().Find(i => (string)i["nome"] == nome);
+        return r != null && (bool)r["salva"] ? Idioma.T("O Windows não deixou esquecer essa rede", "Windows didn't allow forgetting this network") : "";
     }
 
     public static T Esperar<T>(Windows.Foundation.IAsyncOperation<T> op)
@@ -1445,6 +1455,16 @@ class Painel : Form
             Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro } });
         });
     }
+    void EsquecerWifi(string nome)
+    {
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            string erro = "";
+            try { erro = Listas.EsquecerWifi(nome); }
+            catch (Exception e) { Log.Escrever("wifi: " + e.Message); erro = e.Message; }
+            Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro } });
+        });
+    }
 
     // fetches the list in the background so the panel doesn't freeze
     void EnviarLista(string qual, int esperaMs = 0)
@@ -1721,6 +1741,7 @@ class Painel : Form
             else if (a == "lista") EnviarLista(v);
             else if (a == "conectarwifi") ConectarWifi(v, m.ContainsKey("senha") ? Convert.ToString(m["senha"]) : "");
             else if (a == "conectarbt") ConectarBluetooth(v);
+            else if (a == "esquecerwifi") EsquecerWifi(v);
             else if (a == "noite") { LuzNoturna.Alternar(); Enviar(); }
             else if (a == "agenda")
             {

@@ -65,10 +65,15 @@ button,select{font:inherit;color:inherit;cursor:pointer}
 .item{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:var(--r);background:none;border:0;text-align:left;width:100%;flex:none}
 .item>span:not(.energia){flex:1}
 .item small{display:block;color:var(--fraco)}
-.caixa{display:flex;flex-direction:column;gap:6px;border-radius:var(--r);flex:none}
-.caixa.sel{background:var(--card);padding-bottom:10px;border:1px solid var(--borda)}
-.caixa .acao{margin:0 10px}
-.caixa #senha{margin:0 10px;background:var(--bg)}
+.caixa{display:flex;align-items:center;gap:8px;border-radius:var(--r);flex:none;border:1px solid transparent}
+.caixa .item{flex:1;min-width:0}
+.caixa .item>span:not(.energia){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.caixa.sel{background:var(--card);border-color:var(--borda);padding-right:10px}
+.caixa .acao{margin:0;align-self:center;padding:6px 22px;white-space:nowrap;animation:entra .16s ease-out}
+.caixa .acao.leve{background:var(--bg);color:var(--txt);border:1px solid var(--borda);padding:5px 16px}
+.caixa #senha{margin:0;width:180px;padding:6px 10px;background:var(--bg);animation:entra .16s ease-out}
+@keyframes entra{from{opacity:0;transform:translateX(6px)}}
+@media(prefers-reduced-motion:reduce){.caixa .acao,.caixa #senha{animation:none}}
 .trafego{display:flex;gap:18px;align-items:center;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px 12px}
 .trafego div{min-width:128px}
 .trafego small{display:block;color:var(--fraco);font-size:11px}
@@ -197,7 +202,7 @@ function bateria(n,carregando){
  const cor=carregando||n>40?'#5ccf7a':n>20?'#ffb347':'#ff6b6b';
  return `<svg class="bat" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="2" width="24" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".75"/><path d="M27 6v4c1.2-.3 2-1 2-2s-.8-1.7-2-2z" fill="currentColor" opacity=".75"/><rect x="3" y="4" width="${Math.max(1.5,20*n/100)}" height="8" rx="1.8" fill="${cor}"/>${carregando?'<path d="M15 1l-5.5 8h3.5l-2 6 6.5-8.5h-3.8z" fill="var(--txt)" stroke="var(--bg)" stroke-width="1" stroke-linejoin="round"/>':''}</svg>`;
 }
-let senhaDe=null,E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,falha='';
+let senhaDe=null,E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,esquecendo=false,confirmar=null,falha='';
 const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`); // network and device names come from outside
 const TITULOS={wifi:'Wi-Fi',bt:'Bluetooth'};
 const dividido=(k,icone)=>`<div class="tile"><div class="split ${E[k]?'on':''}"><button data-a="radio" data-v="${k}" title="${T('Ligar ou desligar','Turn on or off')}">${ic(icone)}</button><button data-a="pagina" data-v="${k}" title="${T('Ver a lista','See the list')}">${ic('E76C')}</button></div><span>${TITULOS[k]}</span></div>`;
@@ -298,7 +303,7 @@ function pintar(h){
 }
 function linhaItem(i){
  const wifi=pagina==='wifi',sel=selecionado===i.nome,indo=conectando===i.nome;
- let estado=indo?(i.ligado?T('Desconectando...','Disconnecting...'):T('Conectando...','Connecting...')):i.ligado?T('Conectado','Connected'):wifi?(i.salva?T('Salva','Saved'):i.aberta?T('Aberta','Open'):T('Protegida','Secured'))+` · ${T('sinal','signal')} ${i.sinal}%`:T('Emparelhado','Paired');
+ let estado=indo&&esquecendo?T('Esquecendo...','Forgetting...'):indo?(i.ligado?T('Desconectando...','Disconnecting...'):T('Conectando...','Connecting...')):i.ligado?T('Conectado','Connected'):wifi?(i.salva?T('Salva','Saved'):i.aberta?T('Aberta','Open'):T('Protegida','Secured'))+` · ${T('sinal','signal')} ${i.sinal}%`:T('Emparelhado','Paired');
  let pilha='';
  if(i.bateria!==undefined){
   estado+=i.ligado?` · ${T('bateria','battery')} ${i.bateria}%`:` · ${T('tinha','had')} ${i.bateria}%${i.lida?T(' em ',' on ')+esc(i.lida):''}`;
@@ -307,7 +312,9 @@ function linhaItem(i){
  let extra='';
  if(sel&&!indo&&(wifi||i.audio||i.ligado)){
   const senha=wifi&&!i.ligado&&!i.salva&&!i.aberta?`<input id="senha" type="password" placeholder="${T('Senha da rede','Network password')}" autocomplete="off">`:'';
-  extra=`${senha}<button class="acao" data-a="${wifi?'conectarwifi':'conectarbt'}" data-v="${esc(i.nome)}">${i.ligado?T('Desconectar','Disconnect'):T('Conectar','Connect')}</button>`;
+  // a saved network can be forgotten; the first click asks for confirmation on the button itself
+  const esquecer=wifi&&(i.salva||i.ligado)?`<button class="acao leve" data-a="esquecer" data-v="${esc(i.nome)}">${confirmar===i.nome?T('Confirmar?','Confirm?'):T('Esquecer','Forget')}</button>`:'';
+  extra=`${senha}${esquecer}<button class="acao forte" data-a="${wifi?'conectarwifi':'conectarbt'}" data-v="${esc(i.nome)}">${i.ligado?T('Desconectar','Disconnect'):T('Conectar','Connect')}</button>`;
  }
  return `<div class="caixa ${sel?'sel':''}"><button class="item" data-a="sel" data-v="${esc(i.nome)}">${ic(wifi?'E701':i.audio?'E7F6':'E962')}<span>${esc(i.nome)}<small>${estado}</small></span>${pilha}</button>${extra}</div>`;
 }
@@ -347,7 +354,7 @@ function desenhaLista(){
   ${falha?`<div class="falha">${esc(falha)}</div>`:''}${pagina==='wifi'&&E.wifi?trafego:''}<div class="itens">${corpo}</div><button class="link" data-a="abrir" data-v="ms-settings:${pagina==='wifi'?'network-wifi':'bluetooth'}">${T('Mais configurações de','More settings for')} ${TITULOS[pagina]}</button>`);
 }
 function animar(classe){const p=document.getElementById('painel');p.classList.remove('avanca','volta');void p.offsetWidth;p.classList.add(classe)}
-function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;falha='';desenha();animar('avanca');if(k!=='plano')enviar({a:'lista',v:k})}
+function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;confirmar=null;falha='';desenha();animar('avanca');if(k!=='plano')enviar({a:'lista',v:k})}
 function voltar(){pagina=null;const p=document.getElementById('painel');p.style.height='';anterior='';desenha();animar('volta')}
 // right click: a menu like the Windows one
 const fecharMenu=()=>{const m=document.getElementById('menu');if(m)m.remove()};
@@ -383,11 +390,15 @@ document.addEventListener('click',e=>{
  if(a==='pagina'){abrirLista(v);return}
  if(a==='timerproprio'){const m=Math.round(+document.getElementById('min').value);if(m>=1&&m<=1440)enviar({a:'timer',v:String(m)});else document.getElementById('min').focus();return}
  if(a==='voltar'){voltar();return}
- if(a==='sel'){selecionado=selecionado===v?null:v;falha='';desenha();const c=document.getElementById('senha');if(c)c.focus();return}
+ if(a==='sel'){selecionado=selecionado===v?null:v;confirmar=null;falha='';desenha();const c=document.getElementById('senha');if(c)c.focus();return}
  if(a==='conectarwifi'||a==='conectarbt'){
   const c=document.getElementById('senha');
   enviar({a,v,senha:c?c.value:''});if(c)c.value='';
-  conectando=v;falha='';desenha();return;
+  conectando=v;esquecendo=false;confirmar=null;falha='';desenha();return;
+ }
+ if(a==='esquecer'){
+  if(confirmar!==v){confirmar=v;desenha();return}
+  enviar({a:'esquecerwifi',v});conectando=v;esquecendo=true;confirmar=null;falha='';desenha();return;
  }
  if(a==='modo'){if(E.indo>=0||+v===E.modo)return;editando=v;E.indo=+v;enviar({a,v});desenha();return}
  if(a==='samsung'||a==='hdr'){ultimo=`data-a="${a}"`+(a==='samsung'?` data-v="${v}"`:'');if(pendentes.has(ultimo))return;pendentes.add(ultimo);b.classList.add('carregando')}
@@ -409,7 +420,7 @@ document.addEventListener('change',e=>{
  else if(t.dataset.s)enviar({a:t.dataset.s,v:t.value});
  else if(t.dataset.k)enviar({a:'set',m:t.dataset.m,f:t.dataset.f,k:t.dataset.k,v:t.value});
 });
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='min'){document.querySelector('[data-a=timerproprio]').click();return}if(e.key==='Enter'&&e.target.id==='senha'){const b=document.querySelector('.acao');if(b)b.click();return}if(e.key==='Escape')document.getElementById('menu')?fecharMenu():pagina?voltar():enviar({a:'fechar'})});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='min'){document.querySelector('[data-a=timerproprio]').click();return}if(e.key==='Enter'&&e.target.id==='senha'){const b=document.querySelector('.acao.forte');if(b)b.click();return}if(e.key==='Escape')document.getElementById('menu')?fecharMenu():pagina?voltar():enviar({a:'fechar'})});
 if(host){host.addEventListener('message',e=>{
  const d=e.data;
  if(d.rede){rede=d.rede;historico.push([rede.d,rede.u]);if(historico.length>60)historico.shift();mostrarRede();return}
@@ -419,7 +430,7 @@ if(host){host.addEventListener('message',e=>{
   const igual=m=>m&&JSON.stringify([m.titulo,m.artista,m.capa,m.fonte,m.tocando]),mudou=igual(M)!==igual(d.musica);
   M=d.musica;if(mudou&&!pagina)desenha();mostrarTempo();return;
  }
- if(d.lista){if(d.lista===pagina){itens=d.itens;if(d.fim){conectando=null;falha=d.erro||'';if(!falha)selecionado=null}desenha()}return}
+ if(d.lista){if(d.lista===pagina){itens=d.itens;if(d.fim){conectando=null;esquecendo=false;falha=d.erro||'';if(!falha)selecionado=null}desenha()}return}
  E=d;if(!E.ocupado)pendentes.clear();
  if(!E.falta)fimTimer=0;else if(Math.abs(fimTimer-(Date.now()+E.falta*1000))>2000)fimTimer=Date.now()+E.falta*1000;
  desenha();
