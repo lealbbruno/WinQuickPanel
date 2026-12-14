@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -888,24 +888,30 @@ static class LuzNoturna
         if (abri) Invisivel.Vigiar("ApplicationFrameWindow", Idioma.PT ? "Configura" : "Settings");
         Process.Start("ms-settings:nightlight");
         AutomationElement w = null, b = null;
-        for (int i = 0; i < 40 && b == null; i++)
+        try
         {
-            Thread.Sleep(250);
-            w = Janela(); if (w == null) continue;
-            b = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty,
-                "SystemSettings_Display_BlueLight_AutomaticOnSchedule_ToggleSwitch"));
+            for (int i = 0; i < 40 && b == null; i++)
+            {
+                Thread.Sleep(250);
+                w = Janela(); if (w == null) continue;
+                b = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty,
+                    "SystemSettings_Display_BlueLight_AutomaticOnSchedule_ToggleSwitch"));
+            }
+            if (b == null) throw new Exception(Idioma.T("não achei a programação da Luz noturna", "couldn't find the Night light schedule"));
+            var p = (TogglePattern)b.GetCurrentPattern(TogglePattern.Pattern);
+            p.Toggle(); Thread.Sleep(900);
+            return p.Current.ToggleState == ToggleState.On;
         }
-        if (b == null) throw new Exception(Idioma.T("não achei a programação da Luz noturna", "couldn't find the Night light schedule"));
-        var p = (TogglePattern)b.GetCurrentPattern(TogglePattern.Pattern);
-        p.Toggle(); Thread.Sleep(900);
-        bool ligada = p.Current.ToggleState == ToggleState.On;
-        if (abri)
+        finally
         {
-            IntPtr h = new IntPtr(w.Current.NativeWindowHandle);
-            try { ((WindowPattern)w.GetCurrentPattern(WindowPattern.Pattern)).Close(); } catch { }
-            Invisivel.Restaurar(h);
+            // closes the window it opened, even after a failure, and makes it visible again if it stays open
+            if (abri && (w != null || (w = Janela()) != null))
+            {
+                IntPtr h = new IntPtr(w.Current.NativeWindowHandle);
+                try { ((WindowPattern)w.GetCurrentPattern(WindowPattern.Pattern)).Close(); } catch { }
+                Invisivel.Restaurar(h);
+            }
         }
-        return ligada;
     }
 }
 
@@ -1312,6 +1318,11 @@ class Painel : Form
                     string desinstalado = Path.Combine(Log.Pasta, "uninstalled");
                     if (!config.ContainsKey("iniciou") || File.Exists(desinstalado)) { IniciarComWindows(true); config["iniciou"] = true; Salvar(); }
                     try { File.Delete(desinstalado); } catch { }
+                    // a shutdown timer that was counting when the program closed (an update, for example)
+                    DateTime hora;
+                    if (config.ContainsKey("desligar") && DateTime.TryParse(Convert.ToString(config["desligar"]), null, System.Globalization.DateTimeStyles.RoundtripKind, out hora) && hora > DateTime.Now.AddSeconds(5))
+                        LigarTimer((int)(hora - DateTime.Now).TotalSeconds);
+                    else if (config.Remove("desligar")) Salvar();
                 }
                 SystemEvents.SessionSwitch += (a, b) =>
                 {
@@ -1570,7 +1581,9 @@ class Painel : Form
         {
             IntPtr agora = Nativo.GetForegroundWindow();
             if (!Visible && antes != IntPtr.Zero && agora == IntPtr.Zero) Nativo.PegarFoco(antes); // gives the focus back
-            if (Samsung.ModoAtual() == alvo || ++tentativas >= 3) feito(); else trocarEm = DateTime.Now.AddSeconds(20);
+            if (Samsung.ModoAtual() == alvo) feito();
+            else if (++tentativas >= 3) { Log.Escrever("charger: mode " + alvo + " not applied after 3 tries, trying again in 10 min"); tentativas = 0; trocarEm = DateTime.Now.AddMinutes(10); }
+            else trocarEm = DateTime.Now.AddSeconds(20);
         });
     }
 
@@ -1582,11 +1595,12 @@ class Painel : Form
     {
         desligarEm = DateTime.Now.AddSeconds(segundos); avisou = segundos <= 60; aviso = "";
         Nativo.SetThreadExecutionState(0x80000001); // doesn't sleep while counting (the display may still turn off)
+        if (teste == null) { config["desligar"] = desligarEm.ToString("o"); Salvar(); } // kept on disk: an update closes the program
         contagem.Start(); Log.Escrever("timer: shut down at " + desligarEm.ToString("HH:mm:ss")); Enviar();
     }
     void CancelarTimer()
     {
-        contagem.Stop(); desligarEm = DateTime.MinValue;
+        contagem.Stop(); desligarEm = DateTime.MinValue; if (teste == null && config.Remove("desligar")) Salvar();
         Log.Escrever("timer: stopped");
         Nativo.SetThreadExecutionState(0x80000000);
         bandeja.Text = "WinQuickPanel"; Enviar();

@@ -197,7 +197,7 @@ function bateria(n,carregando){
  const cor=carregando||n>40?'#5ccf7a':n>20?'#ffb347':'#ff6b6b';
  return `<svg class="bat" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="2" width="24" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".75"/><path d="M27 6v4c1.2-.3 2-1 2-2s-.8-1.7-2-2z" fill="currentColor" opacity=".75"/><rect x="3" y="4" width="${Math.max(1.5,20*n/100)}" height="8" rx="1.8" fill="${cor}"/>${carregando?'<path d="M15 1l-5.5 8h3.5l-2 6 6.5-8.5h-3.8z" fill="var(--txt)" stroke="var(--bg)" stroke-width="1" stroke-linejoin="round"/>':''}</svg>`;
 }
-let E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,falha='';
+let senhaDe=null,E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,falha='';
 const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`); // network and device names come from outside
 const TITULOS={wifi:'Wi-Fi',bt:'Bluetooth'};
 const dividido=(k,icone)=>`<div class="tile"><div class="split ${E[k]?'on':''}"><button data-a="radio" data-v="${k}" title="${T('Ligar ou desligar','Turn on or off')}">${ic(icone)}</button><button data-a="pagina" data-v="${k}" title="${T('Ver a lista','See the list')}">${ic('E76C')}</button></div><span>${TITULOS[k]}</span></div>`;
@@ -291,7 +291,8 @@ setInterval(()=>{const r=document.getElementById('resta');if(r)r.textContent=rel
 // redraws only when something changed, so animations do not restart
 function pintar(h){
  const p=document.getElementById('painel');if(h===anterior||arrastando)return;
- const campos=['senha','min'].map(id=>{const c=document.getElementById(id);return[id,c?c.value:'',c&&document.activeElement===c]}); // keeps what is being typed
+ const campos=['senha','min'].map(id=>{const c=document.getElementById(id);return[id,c&&(id!=='senha'||senhaDe===selecionado)?c.value:'',c&&document.activeElement===c]}); // keeps what is being typed, but a password only for its own network
+ senhaDe=selecionado;
  anterior=h;p.innerHTML=h;mostrarTempo();setTimeout(mostrarRede);
  for(const[id,v,foco]of campos){const n=document.getElementById(id);if(n){n.value=v;if(foco)n.focus()}}
 }
