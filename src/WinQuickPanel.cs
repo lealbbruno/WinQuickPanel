@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -769,6 +769,8 @@ static class Invisivel
     [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint cor, out byte alfa, out uint flags);
     public static bool Esta(IntPtr h) { uint c, f; byte a; return GetLayeredWindowAttributes(h, out c, out a, out f) && a == 0; }
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int processo);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     // if the window didn't close, restore it as it was
     public static void Restaurar(IntPtr h)
     {
@@ -784,28 +786,61 @@ static class Invisivel
         catch (Exception e) { Log.Escrever("taskbar: " + e.Message); }
     }
 
-    // watches for the window for a few seconds; call only while it isn't open yet
-    public static void Vigiar(string classe, string titulo)
+    static List<IntPtr> Procurar(string classe, string titulo)
     {
+        var achadas = new List<IntPtr>();
+        EnumWindows((h, p) =>
+        {
+            var c = new StringBuilder(128); GetClassName(h, c, 128);
+            if (c.ToString() != classe) return true;
+            var n = new StringBuilder(128); GetWindowText(h, n, 128);
+            if (n.ToString().Contains(titulo)) achadas.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return achadas;
+    }
+
+    // version 1.0.0 could leave a background Samsung window transparent
+    public static void Recuperar(string classe, string titulo)
+    {
+        foreach (var h in Procurar(classe, titulo))
+            if (!IsWindowVisible(h) && Esta(h)) { SetLayeredWindowAttributes(h, 0, 255, 2); SetWindowLong(h, -20, GetWindowLong(h, -20) & ~0x80000); }
+    }
+
+    // hides the window as soon as it shows up and gives the focus back to whoever had it; call right before opening it
+    public static void Vigiar(string classe, string titulo, bool ignorarAtuais = false)
+    {
+        var outras = ignorarAtuais ? Procurar(classe, titulo) : new List<IntPtr>(); // Samsung keeps another window hidden all the time
+        IntPtr foco = Nativo.GetForegroundWindow();
         var t = new Thread(() =>
         {
-            var relogio = Stopwatch.StartNew(); bool achou = false;
-            IntPtr janela = IntPtr.Zero; long quando = 0;
-            while (relogio.ElapsedMilliseconds < 8000 && (!achou || relogio.ElapsedMilliseconds - quando < 2000))
+            var relogio = Stopwatch.StartNew(); long quando = -1; IntPtr janela = IntPtr.Zero; int dono = 0;
+            while (relogio.ElapsedMilliseconds < 30000)
             {
-                EnumWindows((h, p) =>
+                if (janela != IntPtr.Zero && !IsWindow(janela)) break; // already closed
+                if (quando < 0 || relogio.ElapsedMilliseconds - quando < 2000) // the taskbar button sometimes shows up later
+                    foreach (var h in Procurar(classe, titulo))
+                    {
+                        if (outras.Contains(h)) continue;
+                        SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80000);
+                        SetLayeredWindowAttributes(h, 0, 0, 2);
+                        TirarDaBarra(h);
+                        janela = h; GetWindowThreadProcessId(h, out dono);
+                        if (quando < 0 && IsWindowVisible(h)) quando = relogio.ElapsedMilliseconds;
+                    }
+                // whoever is typing somewhere else keeps the focus
+                IntPtr frente = Nativo.GetForegroundWindow(); int deQuem = 0;
+                if (frente != IntPtr.Zero) GetWindowThreadProcessId(frente, out deQuem);
+                if (dono != 0 && deQuem == dono)
                 {
-                    var c = new StringBuilder(128); GetClassName(h, c, 128);
-                    if (c.ToString() != classe) return true;
-                    var n = new StringBuilder(128); GetWindowText(h, n, 128);
-                    if (!n.ToString().Contains(titulo)) return true;
-                    SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80000);
-                    SetLayeredWindowAttributes(h, 0, 0, 2);
-                    TirarDaBarra(h);
-                    if (!achou) quando = relogio.ElapsedMilliseconds; // the taskbar button sometimes shows up later
-                    achou = true; janela = h; return true;
-                }, IntPtr.Zero);
-                Thread.Sleep(5);
+                    if (foco != IntPtr.Zero && IsWindow(foco))
+                    {
+                        Nativo.keybd_event(0xFF, 0, 2, UIntPtr.Zero); // unassigned key: Windows only lets go of the focus after some input
+                        Nativo.PegarFoco(foco);
+                    }
+                }
+                else if (frente != IntPtr.Zero) foco = frente;
+                Thread.Sleep(quando < 0 ? 5 : 20);
             }
         });
         t.IsBackground = true; t.Start();
@@ -939,9 +974,9 @@ static class Samsung
         var w = Janela(); bool abri = w == null || Invisivel.Esta(new IntPtr(w.Current.NativeWindowHandle));
         if (w == null)
         {
-            Invisivel.Vigiar("WinUIDesktopWin32WindowClass", "Samsung");
+            Invisivel.Vigiar("WinUIDesktopWin32WindowClass", "Samsung", true);
             Process.Start("samsungsettings15:-Go-PerformanceMode");
-            for (int i = 0; i < 40 && w == null; i++) { Thread.Sleep(250); w = Janela(); }
+            for (int i = 0; i < 72 && w == null; i++) { Thread.Sleep(250); w = Janela(); }
             if (w == null) throw new Exception(Idioma.T("o Samsung Settings não abriu", "Samsung Settings didn't open"));
             Thread.Sleep(1200);
         }
@@ -959,6 +994,7 @@ static class Samsung
     // if the app was closed halfway through an action, closes the window left hidden
     public static void Limpar()
     {
+        Invisivel.Recuperar("WinUIDesktopWin32WindowClass", "Samsung");
         var w = Janela();
         if (w != null && Invisivel.Esta(new IntPtr(w.Current.NativeWindowHandle))) Fechar(w);
     }
@@ -1273,8 +1309,15 @@ class Painel : Form
                 if (teste == null)
                 {
                     Hide();
-                    if (!config.ContainsKey("iniciou")) { IniciarComWindows(true); config["iniciou"] = true; Salvar(); }
+                    string desinstalado = Path.Combine(Log.Pasta, "uninstalled");
+                    if (!config.ContainsKey("iniciou") || File.Exists(desinstalado)) { IniciarComWindows(true); config["iniciou"] = true; Salvar(); }
+                    try { File.Delete(desinstalado); } catch { }
                 }
+                SystemEvents.SessionSwitch += (a, b) =>
+                {
+                    if (b.Reason == SessionSwitchReason.SessionLock) bloqueado = true;
+                    else if (b.Reason == SessionSwitchReason.SessionUnlock) bloqueado = false;
+                };
                 relogio.Start(); medidor.Start(); Vigiar();
                 if (teste == null) Atualizacao.Iniciar(() => BeginInvoke((Action)Enviar));
                 Desvio.AoClicar = () => BeginInvoke((Action)(() => { if (Visible) Esconder(); else { Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); } }));
@@ -1459,8 +1502,10 @@ class Painel : Form
     }
     void Aplicar()
     {
-        if (modo < 0 || modo > 3) return;
-        var m = D(D(config["modos"])[modo.ToString()]);
+        // while the mode is being switched, the timeouts and refresh rate are already those of the new one, so the display changes only once
+        int qual = PlanoPendente ? ModoDe(naTomada) : modo;
+        if (qual < 0 || qual > 3) return;
+        var m = D(D(config["modos"])[qual.ToString()]);
         AplicarValores(D(m["ac"]), D(m["dc"]));
     }
     void Restaurar()
@@ -1478,10 +1523,55 @@ class Painel : Form
         try
         {
             int m = Samsung.Existe ? Samsung.ModoAtual() : 0; // without Samsung modes there is a single set of timeouts
-            bool t = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online;
+            bool t = fonteTeste ?? SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online;
             if (m != modo || t != naTomada) { modo = m; naTomada = t; Aplicar(); Enviar(); }
+            if (teste == null || fonteTeste != null) SeguirEnergia();
+            bool e = Escuro(); if (e != escuroVisto) { escuroVisto = e; Enviar(); } // the automatic theme follows Windows
         }
         catch (Exception e) { Log.Escrever("watch: " + e.Message); }
+    }
+
+    /* a performance mode for when the charger is connected and another for the battery */
+    bool Plano { get { return Samsung.Existe && config.ContainsKey("plano") && Convert.ToBoolean(config["plano"]); } }
+    bool? fonteTeste; // power source simulated by --teste-energia
+    bool escuroVisto; bool bloqueado; int tentativas; DateTime trocarEm = DateTime.MaxValue;
+
+    // mode chosen for a power source; until something is chosen, it follows what is in use
+    int ModoDe(bool tomada)
+    {
+        string k = tomada ? "modoac" : "modobat";
+        return config.ContainsKey(k) ? Convert.ToInt32(config[k]) : tomada == naTomada && modo >= 0 ? modo : tomada ? 2 : 0;
+    }
+    // the charger was connected or removed and the mode hasn't been switched yet
+    bool PlanoPendente { get { return Plano && !(config.ContainsKey("fonte") && Convert.ToBoolean(config["fonte"]) == naTomada); } }
+
+    void MudarPlano(string k, string v)
+    {
+        int ac = ModoDe(true), bat = ModoDe(false);
+        config["modoac"] = k == "modoac" ? int.Parse(v) : ac; config["modobat"] = k == "modobat" ? int.Parse(v) : bat;
+        if (k == "plano") config["plano"] = !Plano;
+        if (k == "plano" || k == (naTomada ? "modoac" : "modobat")) { config.Remove("fonte"); trocarEm = DateTime.Now; } // it's the one in use: switches now
+        tentativas = 0; Salvar(); Enviar(); SeguirEnergia();
+    }
+
+    // "fonte" is the power source the mode was last switched for; a mode picked by hand stays until the charger is connected or removed
+    void SeguirEnergia()
+    {
+        if (!Plano) return;
+        if (!PlanoPendente) { trocarEm = DateTime.MaxValue; return; }
+        if (trocarEm == DateTime.MaxValue) { trocarEm = DateTime.Now.AddSeconds(3); tentativas = 0; } // ignores a loose plug
+        if (DateTime.Now < trocarEm || ocupado || bloqueado) return; // Samsung Settings can't be operated with the screen locked
+        bool fonte = naTomada; int alvo = ModoDe(fonte);
+        Action feito = () => { config["fonte"] = fonte; tentativas = 0; trocarEm = DateTime.MaxValue; Salvar(); if (modo != alvo) Aplicar(); };
+        if (alvo == modo) { feito(); return; }
+        trocarEm = DateTime.Now.AddHours(1); indo = alvo;
+        IntPtr antes = Nativo.GetForegroundWindow();
+        NaSamsung(Idioma.T("Trocando o modo...", "Switching mode..."), () => Samsung.MudarModo(alvo), () =>
+        {
+            IntPtr agora = Nativo.GetForegroundWindow();
+            if (!Visible && antes != IntPtr.Zero && agora == IntPtr.Zero) Nativo.PegarFoco(antes); // gives the focus back
+            if (Samsung.ModoAtual() == alvo || ++tentativas >= 3) feito(); else trocarEm = DateTime.Now.AddSeconds(20);
+        });
     }
 
     /* shutdown timer */
@@ -1534,7 +1624,7 @@ class Painel : Form
         var est = new Dic {
             { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "brilho", Brilho.Ler() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
-            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "nova", Atualizacao.Estado }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
+            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
             { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
@@ -1607,8 +1697,9 @@ class Painel : Form
                 Salvar(); if ((string)m["m"] == modo.ToString()) Aplicar(); Enviar();
             }
             else if (a == "tema" || a == "claro") { config[a] = v; Salvar(); Enviar(); }
-            else if (!Samsung.Existe && (a == "modo" || a == "samsung" || a == "hdr" || a == "ler")) return;
+            else if (!Samsung.Existe && (a == "modo" || a == "plano" || a == "modoac" || a == "modobat" || a == "samsung" || a == "hdr" || a == "ler")) return;
             else if (a == "modo") { int n = int.Parse(v); if (n != modo && indo < 0) { indo = n; NaSamsung(Idioma.T("Trocando o modo...", "Switching mode..."), () => Samsung.MudarModo(n)); } }
+            else if (a == "plano" || a == "modoac" || a == "modobat") MudarPlano(a, v);
             else if (a == "samsung") NaSamsung(Idioma.T("Alterando na Samsung...", "Changing in Samsung Settings..."), () => Samsung.Alternar(v, samsung));
             else if (a == "hdr") NaSamsung(Idioma.T("Alterando o HDR+...", "Changing HDR+..."), () => Samsung.Hdr(v == "1", samsung));
             else if (a == "ler") LerSamsung();
@@ -1666,6 +1757,39 @@ class Painel : Form
         }
         Application.Exit();
     }
+    // a picture of each theme, light and dark, without saving the choice
+    async void TesteTemas()
+    {
+        foreach (var t in new[] { "win", "t-mac", "t-neu", "t-oneui" })
+            foreach (var c in new[] { "claro", "escuro" })
+            {
+                config["tema"] = t; config["claro"] = c; Enviar();
+                await System.Threading.Tasks.Task.Delay(900);
+                using (var f = File.Create(Path.Combine(teste, t + "-" + c + ".png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f);
+                await web.CoreWebView2.ExecuteScriptAsync("abrirLista('plano')"); await System.Threading.Tasks.Task.Delay(600);
+                using (var f = File.Create(Path.Combine(teste, t + "-" + c + "-plano.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f);
+                await web.CoreWebView2.ExecuteScriptAsync("voltar()");
+            }
+        Application.Exit();
+    }
+    // pretends the charger was removed and connected again, checking the mode each time
+    async void TesteEnergia()
+    {
+        bool antes = naTomada;
+        if (!Plano) Receber("{\"a\":\"plano\"}");
+        foreach (bool f in new[] { !antes, antes })
+        {
+            Hide(); await System.Threading.Tasks.Task.Delay(500); // closed, as in normal use
+            IntPtr foco = Nativo.GetForegroundWindow(); var r = Stopwatch.StartNew();
+            fonteTeste = f; int alvo = ModoDe(f);
+            while (r.ElapsedMilliseconds < 40000 && (Samsung.ModoAtual() != alvo || ocupado || Convert.ToBoolean(config["fonte"]) != f)) await System.Threading.Tasks.Task.Delay(100);
+            await System.Threading.Tasks.Task.Delay(1000);
+            Log.Escrever("TESTE energia " + (f ? "na tomada" : "na bateria") + ": queria " + alvo + ", ficou " + Samsung.ModoAtual() + " em " + r.ElapsedMilliseconds + " ms, " + Nativo.Hz() + " Hz, foco mantido=" + (foco == Nativo.GetForegroundWindow()) + " " + aviso);
+            Show(); await System.Threading.Tasks.Task.Delay(500);
+            using (var arq = File.Create(Path.Combine(teste, f ? "tomada.png" : "bateria.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, arq);
+        }
+        Application.Exit();
+    }
     bool testando;
     void Testar()
     {
@@ -1681,6 +1805,8 @@ class Painel : Form
         Log.Escrever("TESTE modo=" + modo + " brilho=" + Brilho.Ler() + " vol=" + Som.Ler() + " hz=" + Nativo.Hz() + " possiveis=" + string.Join(",", Nativo.HzPossiveis()));
         foreach (var h in Nativo.HzPossiveis()) Log.Escrever("TESTE " + h + " Hz: " + Nativo.MudarHz(h, true));
         if (Environment.GetCommandLineArgs()[1] == "--teste-ver") { foto(); return; }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-temas") { TesteTemas(); return; }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-energia") { TesteEnergia(); return; }
         if (Environment.GetCommandLineArgs()[1] == "--teste-mudo")
         {
             bool antes = Som.Mudo(); int vol = Som.Ler();

@@ -8,11 +8,16 @@ html,body{overflow:hidden;user-select:none}
 body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
  --bg:#2c2c2c;--card:#383838;--borda:#454545;--txt:#fff;--fraco:#bdbdbd;--ac:#4cc2ff;--act:#000;--r:6px;
  background:var(--bg);color:var(--txt);padding:16px;min-height:100vh}
-body.win-claro{--bg:#f3f3f3;--card:#fdfdfd;--borda:#e0e0e0;--txt:#1a1a1a;--fraco:#5c5c5c;--ac:#0067c0;--act:#fff}
+body.win.claro{--bg:#f3f3f3;--card:#fdfdfd;--borda:#e0e0e0;--txt:#1a1a1a;--fraco:#5c5c5c;--ac:#0067c0;--act:#fff}
 body.t-mac{--bg:#d9b8d0;--card:#ffffff80;--borda:#ffffff90;--txt:#141418;--fraco:#2f2f37;--ac:#007aff;--act:#fff;--r:12px;background:linear-gradient(135deg,#ffc0b5,#c3b0dc 50%,#a8cbfa)}
+body.t-mac.escuro{--bg:#2a2342;--card:#ffffff1f;--borda:#ffffff2e;--txt:#fff;--fraco:#cfc9de;--ac:#4aa3ff;--act:#06121f;background:linear-gradient(135deg,#5a2f45,#3a2f63 50%,#1f3d6b)}
+.t-mac.escuro option{background:#2f2848}
 body.t-neu{--bg:#e4e9f0;--card:#e4e9f0;--borda:#e4e9f0;--txt:#3a4358;--fraco:#5f687c;--ac:#6c5ce7;--act:#fff;--r:14px}
 .t-neu .tile:not(.on)>i,.t-neu .midia,.t-neu select,.t-neu .seg{box-shadow:4px 4px 9px #bcc3ce,-4px -4px 9px #fff}
+body.t-neu.escuro{--bg:#2b303b;--card:#2b303b;--borda:#2b303b;--txt:#e6e9f0;--fraco:#a9b1c2;--ac:#9a8fff;--act:#14102e}
+.t-neu.escuro .tile:not(.on)>i,.t-neu.escuro .midia,.t-neu.escuro select,.t-neu.escuro .seg{box-shadow:4px 4px 9px #1d212a,-4px -4px 9px #39404e}
 body.t-oneui{--bg:#101012;--card:#252529;--borda:#252529;--txt:#fafafa;--fraco:#a5a5ad;--ac:#3e91ff;--act:#fff;--r:18px}
+body.t-oneui.claro{--bg:#ececf0;--card:#fff;--borda:#fff;--txt:#17171a;--fraco:#5b5b64;--ac:#0d6be6}
 .t-oneui .tile>i{width:52px;height:52px;border-radius:50%}
 
 button,select{font:inherit;color:inherit;cursor:pointer}
@@ -126,6 +131,17 @@ input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
 .seg button{flex:1;background:none;border:0;border-radius:calc(var(--r) - 2px);padding:6px 4px}
 .seg button.on{background:var(--ac);color:var(--act);font-weight:600}
 .seg.modos{display:grid;grid-template-columns:1fr 1fr}
+.plano{display:flex;align-items:center;gap:8px;min-height:34px}
+.plano>span{flex:1}
+.plano small{display:block;font-size:11px;color:var(--fraco)}
+.plano .fi{font-size:16px}
+.fonte{display:flex;flex-direction:column;gap:10px;padding:12px 0}
+.fonte .titulo{font-size:13px;color:var(--txt)}
+.fonte .titulo .fi{font-size:16px;vertical-align:-3px;margin-right:4px}
+.fonte em{font-style:normal;font-weight:400;font-size:12px;color:var(--ac)}
+.valores{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.valores label{display:flex;flex-direction:column;gap:4px}
+.valores small,.nota{font-size:12px;color:var(--fraco)}
 .bloco{display:flex;flex-direction:column;gap:8px}
 table{width:100%;border-collapse:collapse}
 td,th{padding:4px 0;text-align:right;font-weight:400}
@@ -135,7 +151,10 @@ select{background:var(--card);border:1px solid var(--borda);border-radius:var(--
 option{background:#fff;color:#000}
 .rodape{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--borda);margin-top:12px;padding-top:8px;color:var(--fraco);gap:10px}
 .t-mac .rodape{border-color:#fff9}
+.t-mac.escuro .rodape{border-color:#fff3}
 .t-neu .rodape{border-color:#c5ccd8}
+.t-neu.escuro .rodape{border-color:#434b5a}
+.t-oneui.claro .rodape{border-color:#d3d3da}
 .rodape .fi{font-size:15px}
 #painel>div.cab{flex-direction:row;align-items:center;gap:10px}
 #painel>div.itens{gap:4px;min-height:0}
@@ -199,12 +218,25 @@ function tiles(){
 // mixer icon like the Windows one: a slider on top, another with the speaker below
 const MIX='<svg viewBox="0 0 22 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5h10M16.4 5H21M1 14.5h6"/><circle cx="13.7" cy="5" r="2.5"/><path d="M10 12.8h1.8l3-2.6v8.6l-3-2.6H10z" fill="currentColor"/><path d="M17.2 12.7q1.3 1.8 0 3.6M19.4 11.2q2.4 3.3 0 6.6"/></svg>';
 const slider=(k,icone,nome)=>E[k]<0?'':`<div class="linha">${k==='vol'?`<button class="mudo" data-a="mudo" title="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}">${ic(E.mudo?'E74F':icone)}</button>`:ic(icone)}<input type="range" min="0" max="100" value="${E[k]}" data-s="${k}" aria-label="${nome}"><b>${E[k]}</b>${k==='vol'?`<button class="mudo mix" data-a="pagina" data-v="som" title="${T('Volume por aplicativo','Volume per app')}" aria-label="${T('Volume por aplicativo','Volume per app')}">${MIX}${ic('E76C')}</button>`:'<i class="mix"></i>'}</div>`;
-function seletor(f,k){
- const atual=E.config.modos[editando][f][k];
+function seletor(f,k,m=editando){
+ const atual=E.config.modos[m][f][k];
  let ops=k==='hz'?E.hzs.slice():TEMPOS.slice();
  if(!ops.includes(atual))ops.push(atual);
  ops.sort((a,b)=>(a||1e9)-(b||1e9));
- return `<select data-f="${f}" data-k="${k}" aria-label="${NOMES[k]}">${ops.map(o=>`<option value="${o}" ${o===atual?'selected':''}>${k==='hz'?o+' Hz':fmt(o)}</option>`).join('')}</select>`;
+ return `<select data-m="${m}" data-f="${f}" data-k="${k}" aria-label="${NOMES[k]}">${ops.map(o=>`<option value="${o}" ${o===atual?'selected':''}>${k==='hz'?o+' Hz':fmt(o)}</option>`).join('')}</select>`;
+}
+// a mode for each power source: the switch on the panel and, behind the gear, what each one uses
+const PLANO=T('Trocar com o carregador','Switch with the charger');
+const chavePlano=()=>`<button class="sw ${E.plano?'on':''}" data-a="plano" aria-label="${PLANO}"></button>`;
+const plano=()=>`<div class="plano"><span>${PLANO}${E.plano?`<small>${MODOS[E.modoac]} / ${MODOS[E.modobat]}</small>`:''}</span><button class="ic" data-a="pagina" data-v="plano" title="${T('Configurar','Configure')}" aria-label="${T('Configurar','Configure')}: ${PLANO}">${ic('E713')}</button>${chavePlano()}</div>`;
+function desenhaPlano(){
+ const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
+ const fonte=(k,f,icone,nome,agora)=>`<div class="fonte"><div class="titulo"><span>${ic(icone)} ${nome}</span>${agora?`<em>${T('em uso agora','in use now')}</em>`:''}</div>${seg(MODOS.map((n,i)=>[i,n]),E[k],k)}
+  <div class="valores">${Object.keys(NOMES).map(n=>`<label><small>${NOMES[n]}</small>${seletor(f,n,E[k])}</label>`).join('')}</div></div>`;
+ pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${PLANO}</b>${chavePlano()}</div>
+  <p class="nota">${E.plano?T('O modo muda sozinho quando você liga ou tira o carregador. Se escolher outro à mão, ele fica até a próxima vez.','The mode changes by itself when you connect or remove the charger. If you pick another by hand, it stays until the next time.'):T('Desligado: escolha os modos e ligue a chave para usar.','Off: choose the modes and turn on the switch to use them.')}</p>
+  ${fonte('modoac','ac','E945',T('Na tomada','Plugged in'),E.tomada)}${fonte('modobat','dc','E83F',T('Na bateria','On battery'),!E.tomada)}
+  <p class="nota">${E.indo>=0?`<i class="roda"></i>${T('Trocando para','Switching to')} ${MODOS[E.indo]}...`:esc(E.aviso||'')}</p>`);
 }
 const seg=(ops,atual,a,classe)=>`<div class="seg ${classe||''}">${ops.map(([v,n])=>`<button class="${String(v)===String(atual)?'on':''}" data-a="${a}" data-v="${v}">${a==='modo'&&v===E.indo&&v!==E.modo?'<i class="roda"></i>':''}${n}</button>`).join('')}</div>`;
 
@@ -226,18 +258,19 @@ function mostrarTempo(){
 function desenha(){
  if(!E)return;
  const c=E.config,claro=c.claro==='claro'||(c.claro==='auto'&&!E.escuro);
- document.body.className=(c.tema==='win'?(claro?'win-claro':''):c.tema)+(E.ocupado?' ocupado':'');
+ document.body.className=c.tema+(claro?' claro':' escuro')+(E.ocupado?' ocupado':'');
  if(editando===null||!(editando in c.modos))editando=String(Math.max(E.modo,0));
  if(pagina){desenhaLista();return}
  document.getElementById('painel').className='';
  pintar(`${cartaoTimer()}<div>
   ${midia()}
   ${tiles()}${slider('brilho','E706',T('Brilho','Brightness'))}${slider('vol','E767','Volume')}</div><div>
-  ${E.temSamsung?`<div class="bloco"><div class="titulo">${T('Modo desempenho','Performance mode')}</div>${seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>
+  ${E.temSamsung?`<div class="bloco"><div class="titulo">${T('Modo desempenho','Performance mode')}</div>${seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}
+  ${plano()}</div>
   <div class="titulo"><span>${T('Ajustes do modo','Mode settings')}</span><select id="editando" aria-label="${T('Modo a ajustar','Mode to adjust')}">${MODOS.map((n,i)=>`<option value="${i}" ${String(i)===editando?'selected':''}>${n}${i===E.modo?T(' (ativo)',' (active)'):''}</option>`).join('')}</select></div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>`}
   <table><tr><th></th><th>${T('Na tomada','Plugged in')}</th><th>${T('Na bateria','On battery')}</th></tr>${Object.keys(NOMES).map(k=>`<tr><td>${NOMES[k]}</td><td>${seletor('ac',k)}</td><td>${seletor('dc',k)}</td></tr>`).join('')}</table>
   <div class="bloco"><div class="titulo">${T('Tema do painel','Panel theme')}</div>${seg([['win','Windows'],['t-mac',T('Vidro','Glass')],['t-neu',T('Relevo','Soft')],['t-oneui','Galaxy']],c.tema,'tema')}
-  ${c.tema==='win'?seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro'):''}</div></div>`);
+  ${seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro')}</div></div>`);
  document.getElementById('creditos').innerHTML=`<span>WinQuickPanel ${E.versao} · ${T('por','by')} <button class="elo" data-a="projeto" title="${T('Abrir o projeto no GitHub','Open the project on GitHub')}">lealbbruno</button></span>`+(E.nova==='nova'?`<button class="nova" data-a="novaversao" title="${T('Abrir a página de download','Open the download page')}">${T('Atualizar','Update')}</button>`:E.nova==='procurando'?`<span>${T('Procurando...','Checking...')}</span>`:`<button class="elo" data-a="procurar">${E.nova==='atual'?T('Já é a versão mais nova','This is the latest version'):E.nova==='erro'?T('Não deu para verificar. Tentar de novo',"Couldn't check. Try again"):T('Procurar atualização','Check for updates')}</button>`);
  document.getElementById('rodape').innerHTML=`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span><span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
  mostrarRede();
@@ -306,13 +339,14 @@ document.addEventListener('pointerdown',e=>{if(e.target.type==='range')arrastand
 for(const n of['pointerup','pointercancel'])document.addEventListener(n,()=>{if(arrastando)setTimeout(()=>{arrastando=false;desenha()},60)});
 function desenhaLista(){
  if(pagina==='som'){desenhaSom();return}
+ if(pagina==='plano'){desenhaPlano();return}
  const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
  const corpo=!E[pagina]?`<div class="item">${TITULOS[pagina]} ${T('desligado','is off')}</div>`:itens===null?`<div class="item">${T('Procurando...','Searching...')}</div>`:itens.map(linhaItem).join('')||`<div class="item">${T('Nada encontrado','Nothing found')}</div>`;
  pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${TITULOS[pagina]}</b><button class="sw ${E[pagina]?'on':''}" data-a="radio" data-v="${pagina}" title="${T('Ligar ou desligar','Turn on or off')}"></button></div>
   ${falha?`<div class="falha">${esc(falha)}</div>`:''}${pagina==='wifi'&&E.wifi?trafego:''}<div class="itens">${corpo}</div><button class="link" data-a="abrir" data-v="ms-settings:${pagina==='wifi'?'network-wifi':'bluetooth'}">${T('Mais configurações de','More settings for')} ${TITULOS[pagina]}</button>`);
 }
 function animar(classe){const p=document.getElementById('painel');p.classList.remove('avanca','volta');void p.offsetWidth;p.classList.add(classe)}
-function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;falha='';desenha();animar('avanca');enviar({a:'lista',v:k})}
+function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;falha='';desenha();animar('avanca');if(k!=='plano')enviar({a:'lista',v:k})}
 function voltar(){pagina=null;const p=document.getElementById('painel');p.style.height='';anterior='';desenha();animar('volta')}
 // right click: a menu like the Windows one
 const fecharMenu=()=>{const m=document.getElementById('menu');if(m)m.remove()};
@@ -358,7 +392,7 @@ document.addEventListener('click',e=>{
  if(a==='samsung'||a==='hdr'){ultimo=`data-a="${a}"`+(a==='samsung'?` data-v="${v}"`:'');if(pendentes.has(ultimo))return;pendentes.add(ultimo);b.classList.add('carregando')}
  // changes color right away, without waiting for the answer
  if(a==='radio'){const alvo=b.closest('.split')||b;alvo.classList.toggle('on')}
- if(a==='escuro'||a==='noite'||a==='desvio')b.classList.toggle('on');
+ if(a==='escuro'||a==='noite'||a==='desvio'||a==='plano')b.classList.toggle('on');
  enviar({a:b.dataset.a,v:b.dataset.v});
 });
 document.addEventListener('input',e=>{
@@ -372,7 +406,7 @@ document.addEventListener('change',e=>{
  const t=e.target;
  if(t.id==='editando'){editando=t.value;desenha()}
  else if(t.dataset.s)enviar({a:t.dataset.s,v:t.value});
- else if(t.dataset.k)enviar({a:'set',m:editando,f:t.dataset.f,k:t.dataset.k,v:t.value});
+ else if(t.dataset.k)enviar({a:'set',m:t.dataset.m,f:t.dataset.f,k:t.dataset.k,v:t.value});
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='min'){document.querySelector('[data-a=timerproprio]').click();return}if(e.key==='Enter'&&e.target.id==='senha'){const b=document.querySelector('.acao');if(b)b.click();return}if(e.key==='Escape')document.getElementById('menu')?fecharMenu():pagina?voltar():enviar({a:'fechar'})});
 if(host){host.addEventListener('message',e=>{

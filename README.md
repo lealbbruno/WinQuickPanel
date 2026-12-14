@@ -17,9 +17,9 @@ One click turns each feature on or off without opening Settings. Right-click a b
 - **Power:** display, sleep and hibernate timeouts, separate for plugged in and on battery
 - **Shutdown timer**
 - **Taskbar:** optionally opens from the Wi-Fi, volume and battery icons (Shift or Alt + click still opens the Windows panel)
-- **Four themes:** Windows, Glass, Soft and Galaxy
+- **Four themes:** Windows, Glass, Soft and Galaxy, each in light, dark or following Windows
 
-On Samsung laptops it also switches performance modes, each with its own timeouts and refresh rate, and controls battery protection, Dolby Atmos, camera block, HDR+, Vision Booster, easy Bluetooth connection and USB charging.
+On Samsung laptops it also switches performance modes, each with its own timeouts and refresh rate, can use one mode when plugged in and another on battery, and controls battery protection, Dolby Atmos, camera block, HDR+, Vision Booster, easy Bluetooth connection and USB charging.
 
 | Volume per app | On other laptops |
 |---|---|
@@ -72,6 +72,10 @@ The program is created in `app`. To create the installer, open `installer.iss` i
 | `docs/` | Download page |
 
 Comments are in English; most names in the code are in Portuguese.
+
+## License
+
+[MIT](LICENSE): free to use, change and share, as long as the copyright notice stays.
 
 ---
 
