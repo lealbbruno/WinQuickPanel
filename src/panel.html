@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;user-select:none}
+body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+ --bg:#2c2c2c;--card:#383838;--borda:#454545;--txt:#fff;--fraco:#bdbdbd;--ac:#4cc2ff;--act:#000;--r:6px;
+ background:var(--bg);color:var(--txt);padding:16px;min-height:100vh}
+body.win-claro{--bg:#f3f3f3;--card:#fdfdfd;--borda:#e0e0e0;--txt:#1a1a1a;--fraco:#5c5c5c;--ac:#0067c0;--act:#fff}
+body.t-mac{--bg:#d9b8d0;--card:#ffffff80;--borda:#ffffff90;--txt:#141418;--fraco:#2f2f37;--ac:#007aff;--act:#fff;--r:12px;background:linear-gradient(135deg,#ffc0b5,#c3b0dc 50%,#a8cbfa)}
+body.t-neu{--bg:#e4e9f0;--card:#e4e9f0;--borda:#e4e9f0;--txt:#3a4358;--fraco:#5f687c;--ac:#6c5ce7;--act:#fff;--r:14px}
+.t-neu .tile:not(.on)>i,.t-neu .midia,.t-neu select,.t-neu .seg{box-shadow:4px 4px 9px #bcc3ce,-4px -4px 9px #fff}
+body.t-oneui{--bg:#101012;--card:#252529;--borda:#252529;--txt:#fafafa;--fraco:#a5a5ad;--ac:#3e91ff;--act:#fff;--r:18px}
+.t-oneui .tile>i{width:52px;height:52px;border-radius:50%}
+
+button,select{font:inherit;color:inherit;cursor:pointer}
+.fi{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-style:normal;font-size:18px;line-height:1}
+#painel{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#painel>div{display:flex;flex-direction:column;gap:14px;min-width:0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;text-align:center}
+.tile>i{width:100%;height:46px;display:grid;place-items:center;background:var(--card);border:1px solid var(--borda);border-radius:var(--r)}
+.tile.on>i{background:var(--ac);color:var(--act);border-color:var(--ac)}
+.tile>i.texto{font:700 13px "Segoe UI",sans-serif}
+.tile span{font-size:12px;white-space:nowrap}
+.tile.incerto{opacity:.65}
+.tile.ausente{opacity:.35;pointer-events:none}
+.tile>i,.seg button,.midia button,.item,.sw,.sw:after,.ic,.split button{transition:background-color .17s,color .17s,border-color .17s,transform .1s,filter .12s}
+.tile:hover>i,.seg button:hover,.midia button:hover,.split button:hover,.item:hover{filter:brightness(1.13)}
+.tile:active>i{transform:scale(.93)}
+.seg button:active,.midia button:active,.ic:active{transform:scale(.94)}
+.split{display:flex;width:100%;height:46px}
+.split button{border:1px solid var(--borda);background:var(--card);display:grid;place-items:center}
+.split button:first-child{flex:1;border-radius:var(--r) 0 0 var(--r);border-right:0}
+.split button:last-child{width:34px;border-radius:0 var(--r) var(--r) 0}
+.split.on button{background:var(--ac);color:var(--act);border-color:var(--ac)}
+.split.on button:last-child{border-left:1px solid #0003}
+.split button:active{filter:brightness(.88)}
+.split button:active .fi{transform:scale(.85)}
+.split .fi{display:inline-block;transition:transform .1s}
+.tile.carregando>i{position:relative;color:transparent}
+.tile.carregando>i:after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid var(--fraco);border-top-color:var(--ac);animation:gira .7s linear infinite}
+.roda{display:inline-block;width:13px;height:13px;margin-right:8px;vertical-align:-2px;border-radius:50%;border:2px solid var(--fraco);border-top-color:var(--ac);animation:gira .7s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+@keyframes sobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes daDireita{from{opacity:0;transform:translateX(60px)}to{opacity:1;transform:none}}
+@keyframes daEsquerda{from{opacity:0;transform:translateX(-60px)}to{opacity:1;transform:none}}
+#painel.avanca{animation:daDireita .22s cubic-bezier(.1,.9,.2,1)}
+#painel.volta{animation:daEsquerda .22s cubic-bezier(.1,.9,.2,1)}
+#painel.sub{display:flex;flex-direction:column;gap:8px}
+.cab{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--borda)}
+.cab b{flex:1;font-size:15px}
+.sw{width:40px;height:20px;border-radius:99px;border:1px solid var(--fraco);background:none;position:relative;flex:none}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--fraco)}
+.sw.on{background:var(--ac);border-color:var(--ac)}
+.sw.on:after{left:23px;background:var(--act)}
+.itens{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.item{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:var(--r);background:none;border:0;text-align:left;width:100%;flex:none}
+.item>span:not(.energia){flex:1}
+.item small{display:block;color:var(--fraco)}
+.caixa{display:flex;flex-direction:column;gap:6px;border-radius:var(--r);flex:none}
+.caixa.sel{background:var(--card);padding-bottom:10px;border:1px solid var(--borda)}
+.caixa .acao{margin:0 10px}
+.caixa #senha{margin:0 10px;background:var(--bg)}
+.trafego{display:flex;gap:18px;align-items:center;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px 12px}
+.trafego div{min-width:128px}
+.trafego small{display:block;color:var(--fraco);font-size:11px}
+.trafego b{font-size:16px;font-variant-numeric:tabular-nums}
+.trafego svg{flex:1;height:38px;min-width:0}
+.trafego polyline{fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.acao{align-self:flex-end;background:var(--ac);color:var(--act);border:0;border-radius:var(--r);padding:6px 28px;margin:0 8px 4px;flex:none}
+#senha{margin:0 8px;padding:8px 10px;background:var(--card);color:var(--txt);border:1px solid var(--borda);border-bottom:2px solid var(--ac);border-radius:var(--r);font:inherit;flex:none}
+.falha{color:#ff8a80;padding:2px 8px}
+.link{background:none;border:0;text-align:left;padding:6px 4px;color:var(--ac)}
+#menu{position:fixed;z-index:9;min-width:210px;background:var(--card);color:var(--txt);border:1px solid var(--borda);border-radius:8px;padding:4px;box-shadow:0 8px 24px #0006;animation:sobe .15s ease-out}
+#menu button{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;border-radius:5px;padding:7px 10px;text-align:left}
+#menu button:hover{background:var(--ac);color:var(--act)}
+#menu .fi{width:18px;font-size:14px}
+#painel>div.timer{grid-column:1/-1;flex-direction:row;align-items:center;gap:10px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:10px 14px}
+.timer.ativo{border-color:var(--ac)}
+.timer>.fi{font-size:22px;color:var(--ac)}
+.timer .nome{flex:1;font-weight:600}
+.timer .nome small{display:block;font-weight:400;color:var(--fraco)}
+.timer button{background:var(--bg);border:1px solid var(--borda);border-radius:var(--r);padding:6px 10px;transition:filter .12s,transform .1s}
+.timer button:hover{filter:brightness(1.15)}
+.timer button:active{transform:scale(.94)}
+.timer button.on,.timer button.forte{background:var(--ac);color:var(--act);border-color:var(--ac)}
+.timer input{width:62px;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:var(--r);padding:6px 8px;font:inherit}
+.timer .resta{font:600 28px "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.linha{display:flex;align-items:center;gap:12px}
+.linha .fi{width:22px;text-align:center}
+.mudo{background:none;border:0;padding:6px 0;margin:-6px 0;display:grid;place-items:center;transition:transform .1s,filter .12s}
+.mudo:hover{color:var(--ac)}
+.mix{width:42px;flex:none}
+.mudo.mix{display:flex;align-items:center;justify-content:space-between}
+.mix svg{width:23px;height:21px}
+.mix .fi{font-size:12px;width:auto}
+.mudo:active{transform:scale(.88)}
+#painel .faixa{display:flex;flex-direction:row;align-items:center;gap:14px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px 14px;flex:none}
+.faixa>div{flex:1;min-width:0}
+.faixa small{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faixa em{font-style:normal;color:var(--ac);font-size:11px;margin-left:4px}
+.faixa .mudo{position:relative;width:32px;height:32px;margin:0;padding:0;flex:none}
+.faixa img{width:26px;height:26px}
+.faixa .x{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:var(--bg);color:var(--txt);display:grid;place-items:center}
+.faixa .x .fi{font-size:10px;width:auto}
+.faixa.calado img,.faixa.calado input{opacity:.45}
+.linha b{width:30px;text-align:right;font-weight:400;color:var(--fraco)}
+input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
+.midia{display:flex;justify-content:center;gap:40px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px}
+.midia.com{justify-content:flex-start;align-items:center;gap:10px;position:relative;overflow:hidden}
+#andou{position:absolute;left:0;bottom:0;height:2px;background:var(--ac)}
+.faixa-nome .origem{font-size:11px;font-variant-numeric:tabular-nums}
+.midia img,.midia .capa{width:52px;height:52px;border-radius:calc(var(--r) - 2px);flex:none;object-fit:cover}
+.midia .capa{display:grid;place-items:center;background:var(--borda)}
+.faixa-nome{flex:1;min-width:0}
+.faixa-nome b,.faixa-nome small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faixa-nome b{font-weight:600}
+.faixa-nome small{color:var(--fraco);font-size:12px}
+.botoes{display:flex;gap:4px;flex:none}
+.midia button,.ic{background:none;border:0;padding:2px 6px}
+.titulo{font-weight:600;font-size:12px;color:var(--fraco);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:3px}
+.seg button{flex:1;background:none;border:0;border-radius:calc(var(--r) - 2px);padding:6px 4px}
+.seg button.on{background:var(--ac);color:var(--act);font-weight:600}
+.seg.modos{display:grid;grid-template-columns:1fr 1fr}
+.bloco{display:flex;flex-direction:column;gap:8px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:4px 0;text-align:right;font-weight:400}
+td:first-child,th:first-child{text-align:left}
+th{color:var(--fraco);font-size:12px}
+select{background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:5px 6px}
+option{background:#fff;color:#000}
+.rodape{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--borda);margin-top:12px;padding-top:8px;color:var(--fraco);gap:10px}
+.t-mac .rodape{border-color:#fff9}
+.t-neu .rodape{border-color:#c5ccd8}
+.rodape .fi{font-size:15px}
+#painel>div.cab{flex-direction:row;align-items:center;gap:10px}
+#painel>div.itens{gap:4px;min-height:0}
+.itens::-webkit-scrollbar{width:6px}
+.itens::-webkit-scrollbar-thumb{background:var(--borda);border-radius:3px}
+#painel>div.trafego{flex-direction:row;align-items:center;gap:18px;flex:none}
+.energia{display:inline-flex;align-items:center;gap:7px;flex:none}
+.energia b{font-weight:400;line-height:1;font-variant-numeric:tabular-nums}
+.bat{width:30px;height:16px;display:block;color:var(--txt)}
+.opcao{display:inline-flex;align-items:center;gap:8px;line-height:1;font-size:12px;flex:none}
+.opcao .sw{width:32px;height:16px}
+.opcao .sw:after{width:10px;height:10px;top:2px;left:2px}
+.opcao .sw.on:after{left:18px}
+.rodape{min-height:34px}
+.rodape .energia{padding-right:12px;border-right:1px solid var(--borda)}
+.rodape .ic{display:grid;place-items:center;height:24px}
+.pct{width:36px;text-align:right}
+.velha{opacity:.45}
+</style>
+</head>
+<body>
+<div id="painel"></div>
+<div class="rodape" id="rodape"></div>
+<script>
+const PT=document.documentElement.lang.startsWith('pt'),T=(pt,en)=>PT?pt:en;
+const host=window.chrome&&window.chrome.webview;
+const enviar=o=>host&&host.postMessage(JSON.stringify(o));
+const MODOS=[T('Sem ruído','Silent'),T('Silencioso','Quiet'),T('Otimizado','Optimized'),T('Alto desempenho','High performance')]; // position = Samsung number
+const TEMPOS=[1,3,5,10,15,30,60,180,720,0];
+const NOMES={tela:T('Desligar a tela','Turn off display'),susp:T('Suspender','Sleep'),hib:T('Hibernar','Hibernate'),hz:T('Frequência da tela','Refresh rate')};
+const fmt=m=>m===0?T('Nunca','Never'):m<60?m+' min':m>=1440&&m%1440===0?(m/1440)+(m>1440?T(' dias',' days'):T(' dia',' day')):(+(m/60).toFixed(1))+' h';
+const ic=c=>`<i class="fi">&#x${c};</i>`;
+// drawn battery: body, tip, colored level and a bolt while charging
+function bateria(n,carregando){
+ const cor=carregando||n>40?'#5ccf7a':n>20?'#ffb347':'#ff6b6b';
+ return `<svg class="bat" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="2" width="24" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".75"/><path d="M27 6v4c1.2-.3 2-1 2-2s-.8-1.7-2-2z" fill="currentColor" opacity=".75"/><rect x="3" y="4" width="${Math.max(1.5,20*n/100)}" height="8" rx="1.8" fill="${cor}"/>${carregando?'<path d="M15 1l-5.5 8h3.5l-2 6 6.5-8.5h-3.8z" fill="var(--txt)" stroke="var(--bg)" stroke-width="1" stroke-linejoin="round"/>':''}</svg>`;
+}
+let E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,falha='';
+const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`); // network and device names come from outside
+const TITULOS={wifi:'Wi-Fi',bt:'Bluetooth'};
+const dividido=(k,icone)=>`<div class="tile"><div class="split ${E[k]?'on':''}"><button data-a="radio" data-v="${k}" title="${T('Ligar ou desligar','Turn on or off')}">${ic(icone)}</button><button data-a="pagina" data-v="${k}" title="${T('Ver a lista','See the list')}">${ic('E76C')}</button></div><span>${TITULOS[k]}</span></div>`;
+
+const tile=(icone,nome,on,dados,extra)=>`<button class="tile ${on?'on':''} ${extra||''} ${[...pendentes].some(x=>dados.includes(x))?'carregando':''}" ${dados} ${extra==='ausente'?`disabled title="${nome}: ${T('não encontrado neste notebook','not found on this laptop')}"`:`title="${nome}"`}>${icone==='HDR'?'<i class="texto">HDR</i>':ic(icone)}<span>${nome}</span></button>`;
+function tiles(){
+ const s=E.samsung;
+ const lido=Object.keys(s).length>0;
+ // after reading, whatever was not found in Samsung Settings is disabled
+ const falta=k=>k in s?'':lido?'ausente':'incerto';
+ const sam=(k,icone,nome)=>E.temSamsung?tile(icone,nome,s[k],`data-a="samsung" data-v="${k}"`,falta(k)):'';
+ const atalho=(icone,nome,uri)=>tile(icone,nome,false,`data-a="abrir" data-v="${uri}"`);
+ return `<div class="tiles">${dividido('wifi','E701')}${dividido('bt','E702')}${tile('F08C',T('Luz noturna','Night light'),E.noite,'data-a="noite"',E.noite===null?'incerto':'')}
+ ${sam('protecao','EA18',T('Prot. bateria','Battery prot.'))}${sam('dolby','E7F6','Dolby Atmos')}${sam('camera','E722',T('Bloq. câmera','Block camera'))}
+ ${E.temSamsung?tile('HDR',T('HDR+ claro','Bright HDR+'),s.hdr,`data-a="hdr" data-v="${s.hdr?0:1}"`,falta('hdr')):''}${sam('vision','E706','Vision Booster')}${sam('facil','E71B',T('Conexão fácil BT','Easy Bluetooth'))}
+ ${sam('usb','E88E',T('Carga por USB','USB charging'))}${tile('E793',T('Tema escuro','Dark theme'),E.escuro,'data-a="escuro"')}</div>`;
+}
+// mixer icon like the Windows one: a slider on top, another with the speaker below
+const MIX='<svg viewBox="0 0 22 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5h10M16.4 5H21M1 14.5h6"/><circle cx="13.7" cy="5" r="2.5"/><path d="M10 12.8h1.8l3-2.6v8.6l-3-2.6H10z" fill="currentColor"/><path d="M17.2 12.7q1.3 1.8 0 3.6M19.4 11.2q2.4 3.3 0 6.6"/></svg>';
+const slider=(k,icone,nome)=>E[k]<0?'':`<div class="linha">${k==='vol'?`<button class="mudo" data-a="mudo" title="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}">${ic(E.mudo?'E74F':icone)}</button>`:ic(icone)}<input type="range" min="0" max="100" value="${E[k]}" data-s="${k}" aria-label="${nome}"><b>${E[k]}</b>${k==='vol'?`<button class="mudo mix" data-a="pagina" data-v="som" title="${T('Volume por aplicativo','Volume per app')}" aria-label="${T('Volume por aplicativo','Volume per app')}">${MIX}${ic('E76C')}</button>`:'<i class="mix"></i>'}</div>`;
+function seletor(f,k){
+ const atual=E.config.modos[editando][f][k];
+ let ops=k==='hz'?E.hzs.slice():TEMPOS.slice();
+ if(!ops.includes(atual))ops.push(atual);
+ ops.sort((a,b)=>(a||1e9)-(b||1e9));
+ return `<select data-f="${f}" data-k="${k}" aria-label="${NOMES[k]}">${ops.map(o=>`<option value="${o}" ${o===atual?'selected':''}>${k==='hz'?o+' Hz':fmt(o)}</option>`).join('')}</select>`;
+}
+const seg=(ops,atual,a,classe)=>`<div class="seg ${classe||''}">${ops.map(([v,n])=>`<button class="${String(v)===String(atual)?'on':''}" data-a="${a}" data-v="${v}">${a==='modo'&&v===E.indo&&v!==E.modo?'<i class="roda"></i>':''}${n}</button>`).join('')}</div>`;
+
+// with music: cover, title and buttons; without it, just the buttons
+let M=null;
+function midia(){
+ const b=(v,nome,icone)=>`<button data-a="midia" data-v="${v}" title="${nome}" aria-label="${nome}">${ic(icone)}</button>`;
+ const botoes=b('ant',T('Anterior','Previous'),'E892')+b('play',M&&M.tocando?T('Pausar','Pause'):T('Tocar','Play'),M&&M.tocando?'E769':'E768')+b('prox',T('Próxima','Next'),'E893');
+ if(!M)return `<div class="midia">${botoes}</div>`;
+ return `<div class="midia com">${M.capa?`<img src="data:image/jpeg;base64,${M.capa}" alt="">`:`<span class="capa">${ic('E8D6')}</span>`}<span class="faixa-nome" title="${esc(M.titulo+(M.artista?' · '+M.artista:''))}"><b>${esc(M.titulo)}</b><small>${esc(M.artista)}</small><small class="origem">${esc(M.fonte)}<span id="tempo"></span></small></span><span class="botoes">${botoes}</span><i id="andou"></i></div>`;
+}
+// the time changes every second: updates only the text and the bar, without redrawing the panel
+const relogioCurto=s=>(s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0'):Math.floor(s/60))+':'+String(s%60).padStart(2,'0');
+function mostrarTempo(){
+ const t=document.getElementById('tempo'),b=document.getElementById('andou');if(!t||!b||!M)return;
+ t.textContent=M.total?` · ${relogioCurto(M.pos)} / ${relogioCurto(M.total)}`:'';
+ b.style.width=M.total?M.pos/M.total*100+'%':'0';
+}
+function desenha(){
+ if(!E)return;
+ const c=E.config,claro=c.claro==='claro'||(c.claro==='auto'&&!E.escuro);
+ document.body.className=(c.tema==='win'?(claro?'win-claro':''):c.tema)+(E.ocupado?' ocupado':'');
+ if(editando===null||!(editando in c.modos))editando=String(Math.max(E.modo,0));
+ if(pagina){desenhaLista();return}
+ document.getElementById('painel').className='';
+ pintar(`${cartaoTimer()}<div>
+  ${midia()}
+  ${tiles()}${slider('brilho','E706',T('Brilho','Brightness'))}${slider('vol','E767','Volume')}</div><div>
+  ${E.temSamsung?`<div class="bloco"><div class="titulo">${T('Modo desempenho','Performance mode')}</div>${seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>
+  <div class="titulo"><span>${T('Ajustes do modo','Mode settings')}</span><select id="editando" aria-label="${T('Modo a ajustar','Mode to adjust')}">${MODOS.map((n,i)=>`<option value="${i}" ${String(i)===editando?'selected':''}>${n}${i===E.modo?T(' (ativo)',' (active)'):''}</option>`).join('')}</select></div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>`}
+  <table><tr><th></th><th>${T('Na tomada','Plugged in')}</th><th>${T('Na bateria','On battery')}</th></tr>${Object.keys(NOMES).map(k=>`<tr><td>${NOMES[k]}</td><td>${seletor('ac',k)}</td><td>${seletor('dc',k)}</td></tr>`).join('')}</table>
+  <div class="bloco"><div class="titulo">${T('Tema do painel','Panel theme')}</div>${seg([['win','Windows'],['t-mac',T('Vidro','Glass')],['t-neu',T('Relevo','Soft')],['t-oneui','Galaxy']],c.tema,'tema')}
+  ${c.tema==='win'?seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro'):''}</div></div>`);
+ document.getElementById('rodape').innerHTML=`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span><span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
+ mostrarRede();
+ requestAnimationFrame(()=>{if(pagina)return;alturaPrincipal=document.getElementById('painel').offsetHeight;
+  enviar({a:'altura',v:Math.ceil(document.getElementById('rodape').getBoundingClientRect().bottom+16)})});
+}
+const relogio=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+const restante=()=>Math.max(0,Math.ceil((fimTimer-Date.now())/1000));
+function cartaoTimer(){
+ const forcar=`<button class="${E.forcar?'on':''}" data-a="timerforcar" title="${T('Fecha os programas mesmo com arquivo sem salvar','Closes programs even with unsaved files')}">${T('Forçar fechar','Force close')}</button>`;
+ if(fimTimer){
+  const hora=new Date(fimTimer).toLocaleTimeString(PT?'pt-BR':undefined,{hour:'2-digit',minute:'2-digit'});
+  return `<div class="timer ativo">${ic('E7E8')}<div class="nome">${T('Desligando às','Shutting down at')} ${hora}<small>${E.forcar?T('Vai fechar os programas sem salvar','Will close programs without saving'):T('Programa com arquivo sem salvar pode segurar o desligamento','A program with unsaved files may hold the shutdown')}</small></div><span class="resta" id="resta">${relogio(restante())}</span>${forcar}<button class="forte" data-a="timercancelar">${T('Cancelar','Cancel')}</button></div>`;
+ }
+ return `<div class="timer">${ic('E7E8')}<div class="nome">${T('Desligar o computador','Shut down the computer')}<small>${T('Escolha o tempo','Pick a time')}</small></div>${[[15,'15 min'],[30,'30 min'],[60,'1 h'],[120,'2 h']].map(([m,n])=>`<button data-a="timer" data-v="${m}">${n}</button>`).join('')}<input id="min" type="number" min="1" max="1440" placeholder="min" aria-label="${T('Minutos','Minutes')}"><button class="forte" data-a="timerproprio">${T('Ligar','Start')}</button>${forcar}</div>`;
+}
+setInterval(()=>{const r=document.getElementById('resta');if(r)r.textContent=relogio(restante())},250);
+// redraws only when something changed, so animations do not restart
+function pintar(h){
+ const p=document.getElementById('painel');if(h===anterior||arrastando)return;
+ const campos=['senha','min'].map(id=>{const c=document.getElementById(id);return[id,c?c.value:'',c&&document.activeElement===c]}); // keeps what is being typed
+ anterior=h;p.innerHTML=h;mostrarTempo();setTimeout(mostrarRede);
+ for(const[id,v,foco]of campos){const n=document.getElementById(id);if(n){n.value=v;if(foco)n.focus()}}
+}
+function linhaItem(i){
+ const wifi=pagina==='wifi',sel=selecionado===i.nome,indo=conectando===i.nome;
+ let estado=indo?(i.ligado?T('Desconectando...','Disconnecting...'):T('Conectando...','Connecting...')):i.ligado?T('Conectado','Connected'):wifi?(i.salva?T('Salva','Saved'):i.aberta?T('Aberta','Open'):T('Protegida','Secured'))+` · ${T('sinal','signal')} ${i.sinal}%`:T('Emparelhado','Paired');
+ let pilha='';
+ if(i.bateria!==undefined){
+  estado+=i.ligado?` · ${T('bateria','battery')} ${i.bateria}%`:` · ${T('tinha','had')} ${i.bateria}%${i.lida?T(' em ',' on ')+esc(i.lida):''}`;
+  pilha=`<span class="energia ${i.ligado?'':'velha'}">${bateria(i.bateria)}<b class="pct">${i.bateria}%</b></span>`;
+ }
+ let extra='';
+ if(sel&&!indo&&(wifi||i.audio||i.ligado)){
+  const senha=wifi&&!i.ligado&&!i.salva&&!i.aberta?`<input id="senha" type="password" placeholder="${T('Senha da rede','Network password')}" autocomplete="off">`:'';
+  extra=`${senha}<button class="acao" data-a="${wifi?'conectarwifi':'conectarbt'}" data-v="${esc(i.nome)}">${i.ligado?T('Desconectar','Disconnect'):T('Conectar','Connect')}</button>`;
+ }
+ return `<div class="caixa ${sel?'sel':''}"><button class="item" data-a="sel" data-v="${esc(i.nome)}">${ic(wifi?'E701':i.audio?'E7F6':'E962')}<span>${esc(i.nome)}<small>${estado}</small></span>${pilha}</button>${extra}</div>`;
+}
+const taxa=b=>b>=1e6?(b/1e6).toFixed(1).replace('.',T(',','.'))+' Mbps':Math.round(b/1e3)+' kbps';
+const volume=b=>b>=1073741824?(b/1073741824).toFixed(1).replace('.',T(',','.'))+' GB':Math.round(b/1048576)+' MB';
+function mostrarRede(){
+ if(!rede)return;
+ const por=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v};
+ por('resumoRede',`↓ ${taxa(rede.d)}  ↑ ${taxa(rede.u)}`);
+ por('baixa',taxa(rede.d));por('sobe',taxa(rede.u));por('totalD','total '+volume(rede.td));por('totalU','total '+volume(rede.tu));
+ const max=Math.max(1e5,...historico.flat());
+ ['linhaD','linhaU'].forEach((id,n)=>{const e=document.getElementById(id);if(e)e.setAttribute('points',historico.map((p,i)=>`${60-historico.length+i},${37-p[n]/max*35}`).join(' '))});
+}
+const trafego=`<div class="trafego"><div><small>↓ Download</small><b id="baixa">...</b><small id="totalD"></small></div><div><small style="color:var(--ac)">↑ Upload</small><b id="sobe">...</b><small id="totalU"></small></div><svg viewBox="0 0 59 38" preserveAspectRatio="none" aria-label="${T('Uso da rede no último minuto','Network usage in the last minute')}"><polyline id="linhaD" stroke="var(--txt)"/><polyline id="linhaU" stroke="var(--ac)"/></svg></div>`;
+// per-app volume: the main one on top and a slider for each program
+function desenhaSom(){
+ const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
+ const faixa=(desenho,nome,vol,mudo,acao,id,barra,extra)=>`<div class="faixa ${mudo?'calado':''}"><button class="mudo" data-a="${acao}" data-v="${esc(id)}" title="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}: ${esc(nome)}">${desenho}${mudo?`<span class="x">${ic('E74F')}</span>`:''}</button><div><small>${esc(nome)}${extra||''}</small><div class="linha"><input type="range" min="0" max="100" value="${vol}" ${barra} aria-label="${esc(nome)}"><b>${vol}</b></div></div></div>`;
+ const apps=itens===null?`<div class="item">${T('Procurando...','Searching...')}</div>`:itens.map(i=>faixa(i.icone?`<img src="data:image/png;base64,${i.icone}" alt="">`:ic('E770'),i.nome,i.vol,i.mudo,'mudoapp',i.id,`data-app="${esc(i.id)}"`,i.tocando?` <em>${T('tocando','playing')}</em>`:'')).join('')||`<div class="item">${T('Nenhum programa usando o som','No program is using sound')}</div>`;
+ const rolagem=document.querySelector('.itens'),topo=rolagem?rolagem.scrollTop:0;
+ pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${T('Volume por aplicativo','Volume per app')}</b></div>
+  ${E.vol<0?'':faixa(ic('E767'),T('Volume geral','Main volume'),E.vol,E.mudo,'mudo','','data-s="vol"')}<div class="itens">${apps}</div><button class="link" data-a="abrir" data-v="ms-settings:apps-volume">${T('Mais configurações de som','More sound settings')}</button>`);
+ const nova=document.querySelector('.itens');if(nova)nova.scrollTop=topo;
+}
+// while the page is open, follows programs that start or stop playing
+setInterval(()=>{if(pagina==='som'&&!arrastando&&document.visibilityState==='visible')enviar({a:'lista',v:'som'})},2000);
+// no redraw while a slider is being dragged, so it does not slip from the mouse
+let arrastando=false;
+document.addEventListener('pointerdown',e=>{if(e.target.type==='range')arrastando=true});
+for(const n of['pointerup','pointercancel'])document.addEventListener(n,()=>{if(arrastando)setTimeout(()=>{arrastando=false;desenha()},60)});
+function desenhaLista(){
+ if(pagina==='som'){desenhaSom();return}
+ const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
+ const corpo=!E[pagina]?`<div class="item">${TITULOS[pagina]} ${T('desligado','is off')}</div>`:itens===null?`<div class="item">${T('Procurando...','Searching...')}</div>`:itens.map(linhaItem).join('')||`<div class="item">${T('Nada encontrado','Nothing found')}</div>`;
+ pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${TITULOS[pagina]}</b><button class="sw ${E[pagina]?'on':''}" data-a="radio" data-v="${pagina}" title="${T('Ligar ou desligar','Turn on or off')}"></button></div>
+  ${falha?`<div class="falha">${esc(falha)}</div>`:''}${pagina==='wifi'&&E.wifi?trafego:''}<div class="itens">${corpo}</div><button class="link" data-a="abrir" data-v="ms-settings:${pagina==='wifi'?'network-wifi':'bluetooth'}">${T('Mais configurações de','More settings for')} ${TITULOS[pagina]}</button>`);
+}
+function animar(classe){const p=document.getElementById('painel');p.classList.remove('avanca','volta');void p.offsetWidth;p.classList.add(classe)}
+function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;falha='';desenha();animar('avanca');enviar({a:'lista',v:k})}
+function voltar(){pagina=null;const p=document.getElementById('painel');p.style.height='';anterior='';desenha();animar('volta')}
+// right click: a menu like the Windows one
+const fecharMenu=()=>{const m=document.getElementById('menu');if(m)m.remove()};
+function paginaConfig(b){
+ const a=b.dataset.a,v=b.dataset.v;
+ if(a==='noite')return 'ms-settings:nightlight';
+ if(a==='escuro')return 'ms-settings:colors';
+ if(a==='radio'||a==='pagina')return v==='wifi'?'ms-settings:network-wifi':'ms-settings:bluetooth';
+ if(a==='samsung'||a==='hdr'||a==='modo')return 'samsungsettings15:-Go-PerformanceMode';
+ if(a==='midia')return null;
+ return b.dataset.s||null;
+}
+document.addEventListener('contextmenu',e=>{
+ e.preventDefault();fecharMenu();
+ const b=e.target.closest('.tile button, button.tile, .seg button');if(!b)return;
+ const uri=paginaConfig(b.matches('.tile')&&b.querySelector('.split')?b.querySelector('button'):b);if(!uri)return;
+ const item=(icone,texto,a,v)=>`<button data-a="${a}" data-v="${v||''}">${icone?ic(icone):'<i class="fi"></i>'}<span>${texto}</span></button>`;
+ let itens='';
+ if(b.dataset.a==='noite'){
+  const ag=E.samsung.agenda;
+  itens+=item(E.noite?'':'E73E',T('Desativada','Off'),'noite-off')+item(E.noite?'E73E':'',T('Ativada','On'),'noite-on')
+   +item(ag?'E73E':'E823',ag===undefined?T('Ligar/desligar programação','Turn schedule on/off'):ag?T('Programada por horário','Scheduled'):T('Seguir a programação','Follow the schedule'),'agenda');
+ }
+ itens+=item('E713',T('Ir para Configurações','Go to Settings'),'abrir',uri);
+ const m=document.createElement('div');m.id='menu';m.innerHTML=itens;document.body.appendChild(m);
+ m.style.left=Math.min(e.clientX,innerWidth-m.offsetWidth-8)+'px';
+ m.style.top=Math.min(e.clientY,innerHeight-m.offsetHeight-8)+'px';
+});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');fecharMenu();if(!b||!b.dataset.a)return;
+ const a=b.dataset.a,v=b.dataset.v;
+ if(a==='noite-on'||a==='noite-off'){if(E.noite!==(a==='noite-on'))enviar({a:'noite'});return}
+ if(a==='pagina'){abrirLista(v);return}
+ if(a==='timerproprio'){const m=Math.round(+document.getElementById('min').value);if(m>=1&&m<=1440)enviar({a:'timer',v:String(m)});else document.getElementById('min').focus();return}
+ if(a==='voltar'){voltar();return}
+ if(a==='sel'){selecionado=selecionado===v?null:v;falha='';desenha();const c=document.getElementById('senha');if(c)c.focus();return}
+ if(a==='conectarwifi'||a==='conectarbt'){
+  const c=document.getElementById('senha');
+  enviar({a,v,senha:c?c.value:''});if(c)c.value='';
+  conectando=v;falha='';desenha();return;
+ }
+ if(a==='modo'){if(E.indo>=0||+v===E.modo)return;editando=v;E.indo=+v;enviar({a,v});desenha();return}
+ if(a==='samsung'||a==='hdr'){ultimo=`data-a="${a}"`+(a==='samsung'?` data-v="${v}"`:'');if(pendentes.has(ultimo))return;pendentes.add(ultimo);b.classList.add('carregando')}
+ // changes color right away, without waiting for the answer
+ if(a==='radio'){const alvo=b.closest('.split')||b;alvo.classList.toggle('on')}
+ if(a==='escuro'||a==='noite'||a==='desvio')b.classList.toggle('on');
+ enviar({a:b.dataset.a,v:b.dataset.v});
+});
+document.addEventListener('input',e=>{
+ const t=e.target,k=t.dataset.s,app=t.dataset.app;if(!k&&!app)return;
+ t.nextElementSibling.textContent=t.value;
+ if(k){E[k]=+t.value;if(k==='vol')enviar({a:'volvivo',v:t.value});return}
+ const i=itens&&itens.find(i=>i.id===app);if(i){i.vol=+t.value;i.mudo=false}
+ enviar({a:'volapp',m:app,v:t.value});
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.id==='editando'){editando=t.value;desenha()}
+ else if(t.dataset.s)enviar({a:t.dataset.s,v:t.value});
+ else if(t.dataset.k)enviar({a:'set',m:editando,f:t.dataset.f,k:t.dataset.k,v:t.value});
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='min'){document.querySelector('[data-a=timerproprio]').click();return}if(e.key==='Enter'&&e.target.id==='senha'){const b=document.querySelector('.acao');if(b)b.click();return}if(e.key==='Escape')document.getElementById('menu')?fecharMenu():pagina?voltar():enviar({a:'fechar'})});
+if(host){host.addEventListener('message',e=>{
+ const d=e.data;
+ if(d.rede){rede=d.rede;historico.push([rede.d,rede.u]);if(historico.length>60)historico.shift();mostrarRede();return}
+ if(d.pagina){pagina=d.pagina;anterior='';desenha();return}
+ if(d.abrir){fecharMenu();if(pagina)voltar();const c=document.body.classList;c.remove('entrando');void document.body.offsetWidth;c.add('entrando');return}
+ if('musica' in d){
+  const igual=m=>m&&JSON.stringify([m.titulo,m.artista,m.capa,m.fonte,m.tocando]),mudou=igual(M)!==igual(d.musica);
+  M=d.musica;if(mudou&&!pagina)desenha();mostrarTempo();return;
+ }
+ if(d.lista){if(d.lista===pagina){itens=d.itens;if(d.fim){conectando=null;falha=d.erro||'';if(!falha)selecionado=null}desenha()}return}
+ E=d;if(!E.ocupado)pendentes.clear();
+ if(!E.falta)fimTimer=0;else if(Math.abs(fimTimer-(Date.now()+E.falta*1000))>2000)fimTimer=Date.now()+E.falta*1000;
+ desenha();
+});enviar({a:'pronto'})}
+</script>
+</body>
+</html>
