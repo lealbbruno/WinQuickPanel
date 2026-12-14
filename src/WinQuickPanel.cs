@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -817,9 +817,14 @@ static class Invisivel
             if (!IsWindowVisible(h) && Esta(h)) { SetLayeredWindowAttributes(h, 0, 255, 2); SetWindowLong(h, -20, GetWindowLong(h, -20) & ~0x80000); }
     }
 
+    static volatile int geracao;
+    // stops the watchers still running; a window they already hid becomes visible again
+    public static void Parar() { geracao++; }
+
     // hides the window as soon as it shows up and gives the focus back to whoever had it; call right before opening it
     public static void Vigiar(string classe, string titulo, bool ignorarAtuais = false)
     {
+        int minha = geracao;
         var outras = ignorarAtuais ? Procurar(classe, titulo) : new List<IntPtr>(); // Samsung keeps another window hidden all the time
         IntPtr foco = Nativo.GetForegroundWindow();
         var t = new Thread(() =>
@@ -828,6 +833,7 @@ static class Invisivel
             while (relogio.ElapsedMilliseconds < 30000)
             {
                 if (janela != IntPtr.Zero && !IsWindow(janela)) break; // already closed
+                if (minha != geracao) { if (janela != IntPtr.Zero) Restaurar(janela); break; } // whoever opened it gave up
                 if (quando < 0 || relogio.ElapsedMilliseconds - quando < 2000) // the taskbar button sometimes shows up later
                     foreach (var h in Procurar(classe, titulo))
                     {
@@ -921,6 +927,8 @@ static class LuzNoturna
                 try { ((WindowPattern)w.GetCurrentPattern(WindowPattern.Pattern)).Close(); } catch { }
                 Invisivel.Restaurar(h);
             }
+            // the window may still be about to open: it must not stay invisible
+            if (abri) Invisivel.Parar();
         }
     }
 }
