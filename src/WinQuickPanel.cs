@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -324,13 +324,215 @@ static class Brilho
     }
 }
 
+/* brightness of every screen: the laptop panel through WMI, external monitors through DDC/CI, and, with HDR on,
+   the brightness of SDR content (the Windows slider in Settings > Display > HDR). DDC is slow, so everything runs on one thread */
+static class Telas
+{
+    [StructLayout(LayoutKind.Sequential)] struct Luid { public uint baixo; public int alto; }
+    [StructLayout(LayoutKind.Sequential)] struct Caminho { public Luid fonteAd; public uint fonteId, fonteModo, fonteFlags; public Luid alvoAd; public uint alvoId, alvoModo, tecnologia, rotacao, escala, hzNum, hzDen, varredura; public int disponivel; public uint alvoFlags, flags; }
+    [StructLayout(LayoutKind.Sequential, Size = 64)] struct Modo { public uint tipo, id; public Luid ad; }
+    [StructLayout(LayoutKind.Sequential)] struct Cab { public int tipo, tamanho; public Luid ad; public uint id; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct NomeFonte { public Cab cab; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string gdi; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct NomeAlvo { public Cab cab; public uint flags, tecnologia; public ushort fabricante, produto; public uint conector;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string nome; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string caminho; }
+    [StructLayout(LayoutKind.Sequential)] struct Cor { public Cab cab; public uint valor, codificacao, bits; }
+    [StructLayout(LayoutKind.Sequential)] struct Branco { public Cab cab; public uint nivel; }
+    [StructLayout(LayoutKind.Sequential)] struct MudarBranco { public Cab cab; public uint nivel; public byte final; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Fisico { public IntPtr h; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string descricao; }
+    [StructLayout(LayoutKind.Sequential)] struct Pt { public int x, y; }
+
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint caminhos, out uint modos);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint nc, [Out] Caminho[] c, ref uint nm, [Out] Modo[] m, IntPtr topologia);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref NomeFonte d);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref NomeAlvo d);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref Cor d);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref Branco d);
+    [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref MudarBranco d);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Pt p, uint flags);
+    [DllImport("dxva2.dll")] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr m, out uint n);
+    [DllImport("dxva2.dll")] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr m, uint n, [Out] Fisico[] f);
+    [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitors(uint n, Fisico[] f);
+    [DllImport("dxva2.dll")] static extern bool GetMonitorBrightness(IntPtr h, out uint min, out uint atual, out uint max);
+    [DllImport("dxva2.dll")] static extern bool SetMonitorBrightness(IntPtr h, uint v);
+
+    class Tela { public string id, gdi; public int indice; public string nome; public bool interna; public int brilho = -1, sdr = -1; public Luid ad; public uint alvo; public Fisico[] fisicos; public uint min, max = 100; }
+    static List<Tela> telas = new List<Tela>();
+    static readonly object trava = new object();
+    static readonly Dictionary<string, int> pedidos = new Dictionary<string, int>(); // "id|ddc" or "id|sdr" -> value still to apply
+    static readonly AutoResetEvent acordar = new AutoResetEvent(false);
+    static volatile bool lerPedido; static DateTime mudouEm = DateTime.MinValue;
+    static Action mudou;
+
+    // value of the SDR slider (0-100, like Windows) <-> SDR white level (1000 = 80 nits, 0-100 = 80-480 nits)
+    static int Pct(uint nivel) { return Math.Max(0, Math.Min(100, (int)Math.Round(((int)nivel - 1000) / 50.0))); }
+
+    public static void Iniciar(Action aoMudar)
+    {
+        mudou = aoMudar; lerPedido = true; acordar.Set();
+        SystemEvents.DisplaySettingsChanged += (s, e) => Ler();
+        var t = new Thread(Rodar); t.IsBackground = true; t.Start();
+    }
+    public static void Ler() { lerPedido = true; acordar.Set(); }
+
+    public static List<Dic> Estado()
+    {
+        var r = new List<Dic>();
+        lock (trava) foreach (var t in telas) if (t.brilho >= 0 || t.sdr >= 0) r.Add(new Dic { { "id", t.id }, { "nome", t.nome }, { "brilho", t.brilho }, { "sdr", t.sdr } });
+        // --duas-telas adds a made-up OLED monitor, for pictures and tests of the layout
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--duas-telas") > 0) r.Add(new Dic { { "id", "demo2" }, { "nome", "LG OLED" }, { "brilho", 70 }, { "sdr", 45 } });
+        return r;
+    }
+
+    // qual: "ddc" (the monitor's own brightness), "sdr" or "ambos" (both, the main slider)
+    public static void Mudar(string id, string qual, int v)
+    {
+        v = Math.Max(0, Math.Min(100, v));
+        lock (trava)
+        {
+            var t = telas.Find(x => x.id == id); if (t == null) return;
+            if (qual != "sdr" && t.brilho >= 0) { t.brilho = v; pedidos[id + "|ddc"] = v; }
+            if (qual != "ddc" && t.sdr >= 0) { t.sdr = v; pedidos[id + "|sdr"] = v; }
+            mudouEm = DateTime.Now;
+        }
+        acordar.Set();
+    }
+
+    static void Rodar()
+    {
+        while (true)
+        {
+            acordar.WaitOne(5000);
+            try
+            {
+                Aplicar();
+                // a reading right after a change could bring back the old value from a slow monitor
+                if (lerPedido && (DateTime.Now - mudouEm).TotalSeconds > 2) { lerPedido = false; LerTudo(); }
+                else if (lerPedido) acordar.Set();
+            }
+            catch (Exception e) { Log.Escrever("screens: " + e.Message); }
+            if (lerPedido) Thread.Sleep(300);
+        }
+    }
+
+    static void Aplicar()
+    {
+        while (true)
+        {
+            string chave; int v; Tela t;
+            lock (trava)
+            {
+                if (pedidos.Count == 0) return;
+                chave = null; foreach (var k in pedidos.Keys) { chave = k; break; }
+                v = pedidos[chave]; pedidos.Remove(chave);
+                string id = chave.Substring(0, chave.LastIndexOf('|'));
+                t = telas.Find(x => x.id == id);
+            }
+            if (t == null) continue;
+            if (chave.EndsWith("|sdr"))
+            {
+                var m = new MudarBranco(); m.cab.tipo = unchecked((int)0xFFFFFFEE); m.cab.tamanho = Marshal.SizeOf(typeof(MudarBranco)); m.cab.ad = t.ad; m.cab.id = t.alvo;
+                m.nivel = (uint)(1000 + v * 50); m.final = 1;
+                int r = DisplayConfigSetDeviceInfo(ref m); if (r != 0) Log.Escrever("screens: SDR brightness of " + t.nome + " refused (" + r + ")");
+            }
+            else if (t.interna) Brilho.Mudar(v);
+            else if (t.fisicos != null)
+                if (!SetMonitorBrightness(t.fisicos[t.indice].h, (uint)Math.Round(t.min + (t.max - t.min) * v / 100.0))) Log.Escrever("screens: " + t.nome + " did not take the brightness");
+        }
+    }
+
+    static void LerTudo()
+    {
+        var novas = new List<Tela>();
+        uint nc, nm;
+        int erro = GetDisplayConfigBufferSizes(2, out nc, out nm); // QDC_ONLY_ACTIVE_PATHS
+        var caminhos = new Caminho[nc]; var modos = new Modo[nm];
+        if (erro == 0) erro = QueryDisplayConfig(2, ref nc, caminhos, ref nm, modos, IntPtr.Zero);
+        if (erro != 0) { Log.Escrever("screens: could not list them (" + erro + ")"); return; }
+        for (int i = 0; i < nc; i++)
+        {
+            var c = caminhos[i];
+            var fonte = new NomeFonte(); fonte.cab.tipo = 1; fonte.cab.tamanho = Marshal.SizeOf(typeof(NomeFonte)); fonte.cab.ad = c.fonteAd; fonte.cab.id = c.fonteId;
+            if (DisplayConfigGetDeviceInfo(ref fonte) != 0) continue;
+            var alvo = new NomeAlvo(); alvo.cab.tipo = 2; alvo.cab.tamanho = Marshal.SizeOf(typeof(NomeAlvo)); alvo.cab.ad = c.alvoAd; alvo.cab.id = c.alvoId;
+            DisplayConfigGetDeviceInfo(ref alvo);
+            // a duplicated screen shares the source (same \\.\DISPLAYn) with another: the target tells them apart
+            int indice = novas.FindAll(x => x.gdi == fonte.gdi).Count;
+            var t = new Tela { id = fonte.gdi + "#" + c.alvoId, gdi = fonte.gdi, indice = indice, ad = c.alvoAd, alvo = c.alvoId };
+            t.interna = c.tecnologia == 0x80000000 || c.tecnologia == 11 || c.tecnologia == 13; // internal, embedded DisplayPort, embedded UDI
+            t.nome = t.interna ? Idioma.T("Tela do notebook", "Laptop screen") : string.IsNullOrEmpty(alvo.nome) ? Idioma.T("Tela", "Screen") + " " + (novas.Count + 1) : alvo.nome;
+            // HDR on: the SDR content brightness
+            var cor = new Cor(); cor.cab.tipo = 9; cor.cab.tamanho = Marshal.SizeOf(typeof(Cor)); cor.cab.ad = c.alvoAd; cor.cab.id = c.alvoId;
+            if (DisplayConfigGetDeviceInfo(ref cor) == 0 && (cor.valor & 2) != 0)
+            {
+                var b = new Branco(); b.cab.tipo = 11; b.cab.tamanho = Marshal.SizeOf(typeof(Branco)); b.cab.ad = c.alvoAd; b.cab.id = c.alvoId;
+                if (DisplayConfigGetDeviceInfo(ref b) == 0) t.sdr = Pct(b.nivel);
+            }
+            if (t.interna) t.brilho = Brilho.Ler();
+            else LerDdc(t);
+            novas.Add(t);
+        }
+        // the main screen first, the others from left to right
+        var ordem = new Dictionary<string, int>();
+        foreach (var s in Screen.AllScreens) ordem[s.DeviceName] = s.Primary ? int.MinValue : s.Bounds.X;
+        novas.Sort((a, b) => (ordem.ContainsKey(a.gdi) ? ordem[a.gdi] : 0).CompareTo(ordem.ContainsKey(b.gdi) ? ordem[b.gdi] : 0));
+        bool diferente;
+        lock (trava)
+        {
+            // values changed in the meantime win over what was just read
+            foreach (var t in novas)
+            {
+                if (pedidos.ContainsKey(t.id + "|ddc")) t.brilho = pedidos[t.id + "|ddc"];
+                if (pedidos.ContainsKey(t.id + "|sdr")) t.sdr = pedidos[t.id + "|sdr"];
+            }
+            diferente = Resumo(novas) != Resumo(telas);
+            foreach (var t in telas) if (t.fisicos != null) DestroyPhysicalMonitors((uint)t.fisicos.Length, t.fisicos);
+            telas = novas;
+        }
+        if (diferente) Log.Escrever("screens: " + (novas.Count == 0 ? "none found" : Resumo(novas)));
+        if (diferente && mudou != null) mudou();
+    }
+    static string Resumo(List<Tela> l) { var s = new StringBuilder(); foreach (var t in l) s.Append(t.id + t.nome + t.brilho + "/" + t.sdr + ";"); return s.ToString(); }
+
+    static void LerDdc(Tela t)
+    {
+        Screen tela = Array.Find(Screen.AllScreens, s => s.DeviceName == t.gdi); if (tela == null) return;
+        var p = new Pt { x = tela.Bounds.X + tela.Bounds.Width / 2, y = tela.Bounds.Y + tela.Bounds.Height / 2 };
+        IntPtr h = MonitorFromPoint(p, 0); uint n;
+        if (h == IntPtr.Zero || !GetNumberOfPhysicalMonitorsFromHMONITOR(h, out n) || n == 0) return;
+        var f = new Fisico[n];
+        if (!GetPhysicalMonitorsFromHMONITOR(h, n, f)) return;
+        if (t.indice >= n) { DestroyPhysicalMonitors(n, f); return; }
+        uint min, atual, max;
+        for (int tentativa = 0; tentativa < 2; tentativa++) // some monitors miss the first question
+            if (GetMonitorBrightness(f[t.indice].h, out min, out atual, out max) && max > min)
+            {
+                t.fisicos = f; t.min = min; t.max = max;
+                t.brilho = (int)Math.Round((atual - min) * 100.0 / (max - min));
+                return;
+            }
+        DestroyPhysicalMonitors(n, f); // no DDC/CI: the monitor only has its own buttons
+    }
+}
+
 /* asks GitHub once a day whether there is a newer release; it only shows a button, nothing is installed by itself */
 static class Atualizacao
 {
     public const string PROJETO = "https://github.com/lealbbruno/WinQuickPanel", PAGINA = PROJETO + "/releases/latest";
     public static readonly Version Versao = Assembly.GetExecutingAssembly().GetName().Version;
     public static volatile string Estado = ""; // procurando (checking), atual (up to date), nova (newer one available) or erro
-    static DateTime ultima = DateTime.MinValue;
+    public static volatile string Nova = ""; // the newer version, like "1.0.5"
+    static DateTime ultima = DateTime.MinValue; static int quieto;
+
+    // opening the panel also looks, at most every 3 hours, so a new version shows up without waiting for the daily check
+    public static void AoAbrir(Action achou)
+    {
+        if ((DateTime.UtcNow - ultima).TotalHours < 3 || Estado == "procurando" || Interlocked.Exchange(ref quieto, 1) == 1) return;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { string antes = Estado; Procurar(); if (Estado == "nova") achou(); else if (Estado == "erro") Estado = antes; }
+            finally { quieto = 0; }
+        });
+    }
 
     public static void ProcurarAgora(Action mudou)
     {
@@ -367,8 +569,10 @@ static class Atualizacao
         w.Method = "HEAD"; w.AllowAutoRedirect = false; w.UserAgent = "WinQuickPanel"; w.Timeout = 15000;
         using (var r = w.GetResponse())
         {
-            string destino = r.Headers["Location"] ?? ""; Version v;
-            return Version.TryParse(destino.Substring(destino.LastIndexOf('/') + 1).TrimStart('v') + ".0", out v) && v > Versao;
+            string destino = r.Headers["Location"] ?? "", tag = destino.Substring(destino.LastIndexOf('/') + 1).TrimStart('v'); Version v;
+            bool tem = Version.TryParse(tag + ".0", out v) && v > Versao;
+            Nova = tem ? tag : "";
+            return tem;
         }
     }
 }
@@ -427,6 +631,17 @@ static class Listas
             StandardOutputEncoding = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage) };
         using (var p = Process.Start(i)) { string s = p.StandardOutput.ReadToEnd(); p.WaitForExit(8000); return s; }
     }
+    // asks Windows directly whether this network is the one connected; null when the answer couldn't be read (a failed reading proves nothing)
+    static bool? Conectada(string nome)
+    {
+        bool leu = false, ligada = false;
+        foreach (var l in Netsh("wlan show interfaces").Split('\n'))
+        {
+            if (System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s+(Name|Nome)\s+:")) leu = true;
+            if (System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s+SSID\s+:") && Depois(l) == nome) ligada = true;
+        }
+        return leu ? ligada : (bool?)null;
+    }
     static string Depois(string linha) { int i = linha.IndexOf(':'); return i < 0 ? "" : linha.Substring(i + 1).Trim(); }
 
     [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint versao, IntPtr r, out uint negociada, out IntPtr h);
@@ -479,10 +694,24 @@ static class Listas
                 if (w.Success) r["tipo"] = w.Groups[1].Value;
             }
         }
+        // while connecting, Windows empties its list of nearby networks for a while: networks seen in the last 2 minutes stay in the panel
+        lock (vistas)
+        {
+            foreach (var x in redes) vistas[x.Key] = new KeyValuePair<Dic, DateTime>(x.Value, DateTime.Now);
+            foreach (var x in new List<string>(vistas.Keys))
+            {
+                var v = vistas[x];
+                if ((DateTime.Now - v.Value).TotalMinutes > 2) { vistas.Remove(x); continue; }
+                if (redes.ContainsKey(x)) continue;
+                var copia = new Dic(v.Key); copia["ligado"] = x == atual; copia["salva"] = salvas.Contains(x);
+                redes[x] = copia;
+            }
+        }
         var lista = new List<Dic>(redes.Values);
         lista.Sort((a, b) => (bool)a["ligado"] != (bool)b["ligado"] ? ((bool)a["ligado"] ? -1 : 1) : (int)b["sinal"] - (int)a["sinal"]);
         return lista;
     }
+    static readonly Dictionary<string, KeyValuePair<Dic, DateTime>> vistas = new Dictionary<string, KeyValuePair<Dic, DateTime>>();
     [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)]
     static extern uint WlanSetProfile(IntPtr h, ref Guid placa, uint flags, string xml, string seguranca, bool substituir, IntPtr r, out uint motivo);
 
@@ -503,14 +732,45 @@ static class Listas
         return ok;
     }
 
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern uint WlanDeleteProfile(IntPtr h, ref Guid placa, string nome, IntPtr r);
+    // deletes the profile with exactly this name (netsh would take "*" in a name as "any")
+    static void Apagar(string nome)
+    {
+        uint v; IntPtr h, lista;
+        if (WlanOpenHandle(2, IntPtr.Zero, out v, out h) != 0) return;
+        if (WlanEnumInterfaces(h, IntPtr.Zero, out lista) == 0)
+        {
+            for (int i = 0; i < Marshal.ReadInt32(lista); i++)
+            {
+                Guid g = (Guid)Marshal.PtrToStructure(IntPtr.Add(lista, 8 + i * 532), typeof(Guid)); // 532 = size of WLAN_INTERFACE_INFO
+                WlanDeleteProfile(h, ref g, nome, IntPtr.Zero);
+            }
+            WlanFreeMemory(lista);
+        }
+        WlanCloseHandle(h, IntPtr.Zero);
+    }
+
     // returns "" on success, or what to tell the user
-    public static string ConectarWifi(string nome, string senha)
+    public static string ConectarWifi(string nome, string senha, bool ligar)
     {
         if (nome.Contains("\"")) return Idioma.T("Essa rede tem um nome que o painel não consegue usar", "This network's name can't be used by the panel");
+        if (!ligar)
+        {
+            // asks Windows directly first: only a sure "not connected" skips the command (a failed reading doesn't)
+            if (Conectada(nome) == false) return "";
+            Netsh("wlan disconnect");
+            for (int i = 0; i < 10; i++)
+            {
+                Thread.Sleep(500);
+                if (Conectada(nome) == false) return "";
+            }
+            return Idioma.T("Não desconectou", "Couldn't disconnect");
+        }
         var r = Wifi().Find(i => (string)i["nome"] == nome);
         if (r == null) return Idioma.T("A rede sumiu da lista", "The network is no longer in the list");
-        if ((bool)r["ligado"]) { Netsh("wlan disconnect"); Thread.Sleep(1500); return ""; }
         bool nova = !(bool)r["salva"];
+        // the click says what it wants: if Windows already got there by itself (auto-connect), there's nothing to do
+        if ((bool)r["ligado"]) return "";
         if (nova)
         {
             bool aberta = (bool)r["aberta"]; string tipo = (string)r["tipo"];
@@ -531,18 +791,40 @@ static class Listas
             var a = Wifi().Find(x => (string)x["nome"] == nome);
             if (a != null && (bool)a["ligado"]) return "";
         }
-        if (nova) Netsh("wlan delete profile name=\"" + nome + "\""); // doesn't keep a wrong password stored
+        if (nova) Apagar(nome); // doesn't keep a wrong password stored
         return nova ? Idioma.T("Não conectou. Confira a senha", "Couldn't connect. Check the password") : Idioma.T("Não conectou", "Couldn't connect");
     }
 
     // deletes the saved network (and disconnects, if it's the one in use); "" on success
     public static string EsquecerWifi(string nome)
     {
-        if (nome.Contains("\"")) return Idioma.T("Essa rede tem um nome que o painel não consegue usar", "This network's name can't be used by the panel");
-        Netsh("wlan delete profile name=\"" + nome + "\"");
+        Apagar(nome);
         Thread.Sleep(800);
         var r = Wifi().Find(i => (string)i["nome"] == nome);
         return r != null && (bool)r["salva"] ? Idioma.T("O Windows não deixou esquecer essa rede", "Windows didn't allow forgetting this network") : "";
+    }
+
+    // unpairs the device of this row: its classic and Low Energy entries share the address, while
+    // another device with the same name (two identical headsets) has a different one and stays; "" on success
+    public static string RemoverBluetooth(string nome)
+    {
+        bool achou = false, falhou = false;
+        var linha = Bluetooth().Find(x => (string)x["nome"] == nome);
+        string alvo = linha == null ? "" : ((string)linha["end"]).ToLowerInvariant();
+        // without the address the device can't be told apart for sure: better not to remove anything than the wrong one
+        if (alvo == "") return Idioma.T("Não deu para identificar ", "Couldn't identify ") + nome + Idioma.T(". Remova pelas Configurações do Windows", ". Remove it in Windows Settings");
+        foreach (var sel in new[] { BluetoothDevice.GetDeviceSelectorFromPairingState(true), BluetoothLEDevice.GetDeviceSelectorFromPairingState(true) })
+            foreach (var d in Esperar(DeviceInformation.FindAllAsync(sel, new[] { "System.Devices.Aep.DeviceAddress" })))
+            {
+                object e; string end = d.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out e) ? Convert.ToString(e).ToLowerInvariant() : "";
+                if (d.Name == nome && end == alvo)
+                {
+                    achou = true;
+                    var r = Esperar(d.Pairing.UnpairAsync()).Status;
+                    if (r != DeviceUnpairingResultStatus.Unpaired && r != DeviceUnpairingResultStatus.AlreadyUnpaired) { falhou = true; Log.Escrever("bluetooth: unpair " + nome + ": " + r); }
+                }
+            }
+        return !achou ? Idioma.T("O aparelho sumiu da lista", "The device is no longer in the list") : falhou ? Idioma.T("O Windows não deixou remover ", "Windows didn't allow removing ") + nome : "";
     }
 
     public static T Esperar<T>(Windows.Foundation.IAsyncOperation<T> op)
@@ -879,15 +1161,18 @@ static class LuzNoturna
         }
     }
     public static bool? Ligada() { var d = Dados(); return d == null ? (bool?)null : d[18] == 0x15; }
-    public static void Alternar()
+    static long ultimo;
+    public static void Alternar() { Definir(Ligada() != true); }
+    public static void Definir(bool ligar)
     {
         var d = Dados();
         if (d == null) throw new Exception(Idioma.T("o Windows guarda a Luz noturna num formato que não conheço", "Windows stores Night light in an unknown format"));
-        bool ligar = d[18] != 0x15;
+        if ((d[18] == 0x15) == ligar) return;
         var l = new List<byte>(d);
         if (ligar) { l[18] = 0x15; l.InsertRange(23, new byte[] { 0x10, 0x00 }); }
         else { l[18] = 0x13; l.RemoveRange(23, 2); }
-        long agora = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+        // Windows ignores a change whose time isn't newer than the last one: two clicks in the same second got out of step
+        long agora = Math.Max((long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds, ultimo + 1); ultimo = agora;
         for (int i = 0; i < 5; i++) l[10 + i] = (byte)(((agora >> (7 * i)) & 0x7F) | (i < 4 ? 0x80 : 0));
         using (var k = Registry.CurrentUser.OpenSubKey(CHAVE, true)) k.SetValue("Data", l.ToArray(), RegistryValueKind.Binary);
     }
@@ -902,10 +1187,10 @@ static class LuzNoturna
     {
         bool abri = Janela() == null;
         if (abri) Invisivel.Vigiar("ApplicationFrameWindow", Idioma.PT ? "Configura" : "Settings");
-        Process.Start("ms-settings:nightlight");
         AutomationElement w = null, b = null;
         try
         {
+            Process.Start("ms-settings:nightlight");
             for (int i = 0; i < 40 && b == null; i++)
             {
                 Thread.Sleep(250);
@@ -999,9 +1284,10 @@ static class Samsung
         if (w == null)
         {
             Invisivel.Vigiar("WinUIDesktopWin32WindowClass", "Samsung", true);
-            Process.Start("samsungsettings15:-Go-PerformanceMode");
+            try { Process.Start("samsungsettings15:-Go-PerformanceMode"); } catch { Invisivel.Parar(); throw; }
             for (int i = 0; i < 72 && w == null; i++) { Thread.Sleep(250); w = Janela(); }
-            if (w == null) throw new Exception(Idioma.T("o Samsung Settings não abriu", "Samsung Settings didn't open"));
+            // gave up: the window may still be about to open, and it must not stay invisible
+            if (w == null) { Invisivel.Parar(); throw new Exception(Idioma.T("o Samsung Settings não abriu", "Samsung Settings didn't open")); }
             Thread.Sleep(1200);
         }
         try
@@ -1155,6 +1441,10 @@ static class Desvio
     public static Rectangle Area;
     public static Action AoClicar;
     static Gancho gancho; static bool engolirSoltura;
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Ponto p);
+    static volatile int ultimoEvento = Environment.TickCount, localizadoEm; static volatile bool reinstalar;
+    static readonly AutoResetEvent localizarJa = new AutoResetEvent(false);
+    static Rectangle barra; // taskbar bounds, to notice the mouse arriving there
 
     public static void Iniciar()
     {
@@ -1164,18 +1454,41 @@ static class Desvio
             gancho = Ver;
             Action instalar = () =>
             {
+                // the new hook goes in before the old one leaves, so no click slips through in between
+                IntPtr novo = SetWindowsHookEx(14, gancho, GetModuleHandle(null), 0);
+                if (novo == IntPtr.Zero) { Log.Escrever("redirect: could not watch the mouse"); return; }
                 if (instalado != IntPtr.Zero) UnhookWindowsHookEx(instalado);
-                instalado = SetWindowsHookEx(14, gancho, GetModuleHandle(null), 0);
-                if (instalado == IntPtr.Zero) Log.Escrever("redirect: could not watch the mouse");
+                instalado = novo; ultimoEvento = Environment.TickCount;
             };
             instalar();
-            // Windows may silently drop the hook when the system stalls: reinstall it from time to time
-            var renovar = new Timer(); renovar.Interval = 20000; renovar.Tick += (s, e) => { if (!engolirSoltura) instalar(); }; renovar.Start();
+            // Windows silently drops the hook when the system stalls (sleep, lock, heavy load): reinstall it
+            // right away when the mouse moves and the hook hears nothing, and every 10 s anyway
+            int ciclos = 0;
+            var renovar = new Timer(); renovar.Interval = 500; renovar.Tick += (s, e) =>
+            {
+                if (engolirSoltura) return;
+                if (reinstalar) { reinstalar = false; Log.Escrever("redirect: hook was dropped, reinstalled"); instalar(); ciclos = 0; }
+                else if (++ciclos >= 20) { instalar(); ciclos = 0; }
+            };
+            renovar.Start();
             Application.Run();
         });
         t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
         // the icons move around, so their position is checked periodically
-        var a = new Thread(() => { while (true) { if (Ligado) Localizar(); Thread.Sleep(2000); } });
+        // and again as soon as the mouse reaches the taskbar, so the first click already finds them
+        var a = new Thread(() =>
+        {
+            Ponto antes; GetCursorPos(out antes);
+            while (true)
+            {
+                bool pedido = localizarJa.WaitOne(1000);
+                if (!Ligado) continue;
+                Ponto agora; GetCursorPos(out agora);
+                if ((agora.x != antes.x || agora.y != antes.y) && Environment.TickCount - ultimoEvento > 1500) reinstalar = true;
+                antes = agora;
+                if (pedido || Environment.TickCount - localizadoEm > 1500) { Localizar(); localizadoEm = Environment.TickCount; }
+            }
+        });
         a.IsBackground = true; a.Start();
     }
 
@@ -1185,8 +1498,10 @@ static class Desvio
         {
             IntPtr janela = FindWindow("Shell_TrayWnd", null);
             if (janela == IntPtr.Zero) return; // explorer restarting: keep the last position
-            var barra = AutomationElement.FromHandle(janela);
-            var achados = barra.FindAll(TreeScope.Descendants, new OrCondition(
+            var elemento = AutomationElement.FromHandle(janela);
+            var b = elemento.Current.BoundingRectangle;
+            if (!b.IsEmpty) barra = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
+            var achados = elemento.FindAll(TreeScope.Descendants, new OrCondition(
                 new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.AccentButton"),
                 new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonCenter")));
             var area = Rectangle.Empty;
@@ -1206,6 +1521,12 @@ static class Desvio
         if (codigo >= 0)
         {
             int m = msg.ToInt32();
+            ultimoEvento = Environment.TickCount;
+            if (m == 0x200 && Ligado && Environment.TickCount - localizadoEm > 400)
+            {
+                var p = (Mouse)Marshal.PtrToStructure(dados, typeof(Mouse));
+                if (barra.Contains(p.pt.x, p.pt.y)) { localizadoEm = Environment.TickCount; localizarJa.Set(); } // reaching the taskbar: check the icons now
+            }
             if (m == 0x202 && engolirSoltura) { engolirSoltura = false; return new IntPtr(1); }
             if (m == 0x201 && Ligado)
             {
@@ -1263,6 +1584,19 @@ class Painel : Form
     readonly Queue<Action> fila = new Queue<Action>();
     readonly Timer contagem = new Timer();
     readonly Timer medidor = new Timer();
+    // Night light: quick clicks only set the wish; it's applied at most once every 1.2 s, and the last click wins
+    readonly Timer noiteEspera = new Timer(); bool? noiteQuer; DateTime noiteEm = DateTime.MinValue;
+    void AplicarNoite()
+    {
+        if (noiteQuer == null) return;
+        double falta = 1200 - (DateTime.Now - noiteEm).TotalMilliseconds;
+        if (falta > 0) { noiteEspera.Stop(); noiteEspera.Interval = (int)falta + 1; noiteEspera.Start(); Enviar(); return; }
+        noiteEspera.Stop();
+        bool quer = noiteQuer.Value; noiteQuer = null;
+        try { if (LuzNoturna.Ligada() != quer) { LuzNoturna.Definir(quer); noiteEm = DateTime.Now; } }
+        catch (Exception e) { Log.Escrever("night light: " + e.Message); aviso = e.Message; }
+        Enviar();
+    }
     DateTime desligarEm = DateTime.MinValue; bool avisou;
     public bool AbrirAoIniciar;
     int modo = -2, indo = -1; bool naTomada; // indo: Samsung mode being switched on (-1 = none)
@@ -1291,7 +1625,7 @@ class Painel : Form
             for (int i = 0; ocupado && i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
             bandeja.Visible = false; Application.Exit();
         });
-        menu.Opening += (s, e) => { using (var k = Registry.CurrentUser.OpenSubKey(RUN)) iniciar.Checked = k.GetValue("WinQuickPanel") != null; };
+        menu.Opening += (s, e) => { using (var k = Registry.CurrentUser.OpenSubKey(RUN)) iniciar.Checked = k != null && k.GetValue("WinQuickPanel") != null; };
         bandeja.ContextMenuStrip = menu; bandeja.Text = "WinQuickPanel"; bandeja.Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico"), SystemInformation.SmallIconSize); bandeja.Visible = teste == null;
         bandeja.MouseClick += (s, e) =>
         {
@@ -1300,10 +1634,12 @@ class Painel : Form
         };
         relogio.Interval = 2000; relogio.Tick += (s, e) => Vigiar();
         contagem.Interval = 1000; contagem.Tick += (s, e) => Contar();
+        noiteEspera.Tick += (s, e) => AplicarNoite();
         medidor.Interval = 1000; medidor.Tick += (s, e) =>
         {
             if (!pronto || !Visible) return; // only measures while the panel is open
             LerMusica();
+            if (++segundos % 5 == 0) Telas.Ler(); // a monitor's own buttons may have changed its brightness
             try { web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new Dic { { "rede", Rede.Medir() } })); }
             catch (Exception x) { Log.Escrever("network: " + x.Message); }
         };
@@ -1351,6 +1687,7 @@ class Painel : Form
                 if (teste == null) Atualizacao.Iniciar(() => BeginInvoke((Action)Enviar));
                 Desvio.AoClicar = () => BeginInvoke((Action)(() => { if (Visible) Esconder(); else { Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); } }));
                 Desvio.Ligado = teste == null && ComDesvio;
+                Telas.Iniciar(() => BeginInvoke((Action)Enviar));
                 Desvio.Iniciar();
                 if (Samsung.Existe) System.Threading.Tasks.Task.Run(() => { try { Samsung.Limpar(); } catch (Exception x) { Log.Escrever("cleanup: " + x.Message); } });
                 if (teste == null && Samsung.Existe && samsung.Count == 0) LerSamsung();
@@ -1367,6 +1704,15 @@ class Painel : Form
 
     int Escala(int px) { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return (int)(px * g.DpiX / 96f); }
 
+    // new height and new position in a single step: resizing first and moving afterwards made the window jump down and back up
+    void MudarAltura(int cliente)
+    {
+        int h = Height + cliente - ClientSize.Height;
+        if (h == Height) return;
+        if (!Visible || teste != null) { ClientSize = new Size(ClientSize.Width, cliente); return; }
+        var a = Screen.PrimaryScreen.WorkingArea;
+        SetBounds(a.Right - Width - Escala(12), a.Bottom - h - Escala(12), Width, h);
+    }
     void Posicionar()
     {
         var a = Screen.PrimaryScreen.WorkingArea;
@@ -1389,8 +1735,11 @@ class Painel : Form
     }
     int ForaDaTela { get { return Screen.PrimaryScreen.Bounds.Bottom; } }
 
+    int segundos;
     void Mostrar()
     {
+        Telas.Ler();
+        if (teste == null) Atualizacao.AoAbrir(() => BeginInvoke((Action)Enviar));
         if (animando) return; animando = true;
         Posicionar(); int fim = Top; Top = ForaDaTela;
         if (pronto) web.CoreWebView2.PostWebMessageAsJson("{\"abrir\":true}");
@@ -1425,7 +1774,7 @@ class Painel : Form
     }
 
     // asks to connect (or disconnect) and follows until Windows confirms
-    void ConectarBluetooth(string nome)
+    void ConectarBluetooth(string nome, bool conectar)
     {
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -1433,34 +1782,46 @@ class Painel : Form
             try
             {
                 var atual = Listas.Bluetooth().Find(i => (string)i["nome"] == nome);
-                bool conectar = atual == null || !(bool)atual["ligado"];
-                if (atual != null && !(bool)atual["audio"])
+                if (atual != null && (bool)atual["ligado"] == conectar) { } // already as asked
+                else if (atual != null && !(bool)atual["audio"])
                 {
                     if (conectar) erro = nome + Idioma.T(" conecta sozinho quando você liga e usa", " connects by itself when you turn it on and use it");
                     else if (!RadioBluetooth.Desconectar((string)atual["end"])) erro = Idioma.T("O Windows não deixou desconectar ", "Windows didn't allow disconnecting ") + nome;
                 }
                 else if (AudioBluetooth.Pedir(nome, conectar) == 0) erro = Idioma.T("O Windows não aceitou o pedido para ", "Windows didn't accept the request for ") + nome;
-                for (int n = 0; erro == "" && n < 12; n++)
+                for (int n = 0; erro == "" && n < 12 && !(atual != null && (bool)atual["ligado"] == conectar); n++)
                 {
                     Thread.Sleep(1000);
                     var agora = Listas.Bluetooth().Find(i => (string)i["nome"] == nome);
                     if (agora != null && (bool)agora["ligado"] == conectar) break;
                     if (n == 11) erro = conectar ? nome + Idioma.T(" não respondeu. Está ligado e por perto?", " didn't respond. Is it on and nearby?") : nome + Idioma.T(" continua conectado", " is still connected");
                 }
-                Post(new Dic { { "lista", "bt" }, { "itens", Listas.Bluetooth() }, { "fim", true }, { "erro", erro } });
+                Post(new Dic { { "lista", "bt" }, { "itens", Listas.Bluetooth() }, { "fim", true }, { "erro", erro }, { "nome", nome } });
             }
-            catch (Exception e) { Log.Escrever("connect " + nome + ": " + e); Post(new Dic { { "lista", "bt" }, { "itens", new List<Dic>() }, { "fim", true }, { "erro", e.Message } }); }
+            catch (Exception e) { Log.Escrever("connect " + nome + ": " + e); Post(new Dic { { "lista", "bt" }, { "itens", new List<Dic>() }, { "fim", true }, { "erro", e.Message }, { "nome", nome } }); }
         });
     }
 
-    void ConectarWifi(string nome, string senha)
+    void ConectarWifi(string nome, string senha, bool ligar)
     {
         System.Threading.Tasks.Task.Run(() =>
         {
             string erro = "";
-            try { erro = Listas.ConectarWifi(nome, senha); }
+            try { erro = Listas.ConectarWifi(nome, senha, ligar); }
             catch (Exception e) { Log.Escrever("wifi: " + e.Message); erro = e.Message; }
-            Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro } });
+            Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro }, { "nome", nome } });
+            // asks Windows for a fresh search, so the list fills again with real signals
+            try { Listas.ProcurarRedes(); Thread.Sleep(4000); Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() } }); } catch { }
+        });
+    }
+    void RemoverBluetooth(string nome)
+    {
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            string erro = "";
+            try { erro = Listas.RemoverBluetooth(nome); }
+            catch (Exception e) { Log.Escrever("bluetooth: " + e.Message); erro = e.Message; }
+            Post(new Dic { { "lista", "bt" }, { "itens", Listas.Bluetooth() }, { "fim", true }, { "erro", erro }, { "nome", nome } });
         });
     }
     void EsquecerWifi(string nome)
@@ -1470,7 +1831,7 @@ class Painel : Form
             string erro = "";
             try { erro = Listas.EsquecerWifi(nome); }
             catch (Exception e) { Log.Escrever("wifi: " + e.Message); erro = e.Message; }
-            Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro } });
+            Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() }, { "fim", true }, { "erro", erro }, { "nome", nome } });
         });
     }
 
@@ -1497,7 +1858,7 @@ class Painel : Form
 
     static void IniciarComWindows(bool sim)
     {
-        using (var k = Registry.CurrentUser.OpenSubKey(RUN, true))
+        using (var k = Registry.CurrentUser.CreateSubKey(RUN))
             if (sim) k.SetValue("WinQuickPanel", "\"" + Application.ExecutablePath + "\""); else k.DeleteValue("WinQuickPanel", false);
     }
 
@@ -1528,8 +1889,11 @@ class Painel : Form
         p.WaitForExit(5000);
         if (!p.HasExited || p.ExitCode != 0) Log.Escrever("powercfg failed: " + args);
     }
+    // only pictures: --teste-ver and --teste-temas look, they don't change timeouts or refresh rate
+    static readonly bool SoFoto = Environment.GetCommandLineArgs().Length > 1 && (Environment.GetCommandLineArgs()[1] == "--teste-ver" || Environment.GetCommandLineArgs()[1] == "--teste-temas");
     void AplicarValores(Dic ac, Dic dc)
     {
+        if (SoFoto) return;
         foreach (var f in new[] { new { n = "ac", v = ac }, new { n = "dc", v = dc } })
         {
             Powercfg("/change monitor-timeout-" + f.n + " " + Convert.ToInt32(f.v["tela"]));
@@ -1571,8 +1935,10 @@ class Painel : Form
     }
 
     /* a performance mode for when the charger is connected and another for the battery */
-    bool Plano { get { return Samsung.Existe && config.ContainsKey("plano") && Convert.ToBoolean(config["plano"]); } }
+    bool Plano { get { return Samsung.Existe && TemBateria && config.ContainsKey("plano") && Convert.ToBoolean(config["plano"]); } }
     bool? fonteTeste; // power source simulated by --teste-energia
+    // a desktop has no battery: the panel shows a single set of timeouts (--sem-bateria simulates that in tests)
+    static bool TemBateria { get { return Array.IndexOf(Environment.GetCommandLineArgs(), "--sem-bateria") < 0 && (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0; } }
     bool escuroVisto; bool bloqueado; int tentativas; DateTime trocarEm = DateTime.MaxValue;
 
     // mode chosen for a power source; until something is chosen, it follows what is in use
@@ -1616,7 +1982,8 @@ class Painel : Form
     }
 
     /* shutdown timer */
-    bool ComDesvio { get { return config.ContainsKey("desvio") && Convert.ToBoolean(config["desvio"]); } }
+    // on by default: only turning it off in the panel disables it
+    bool ComDesvio { get { return !config.ContainsKey("desvio") || Convert.ToBoolean(config["desvio"]); } }
     bool Forcar { get { return config.ContainsKey("forcar") && Convert.ToBoolean(config["forcar"]); } }
 
     void LigarTimer(int segundos)
@@ -1657,17 +2024,17 @@ class Painel : Form
 
     static bool Escuro()
     {
-        using (var k = Registry.CurrentUser.OpenSubKey(TEMA_WIN)) return Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0;
+        using (var k = Registry.CurrentUser.OpenSubKey(TEMA_WIN)) return k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0; // a new profile may not have the key yet: light
     }
 
     void Enviar()
     {
         if (!pronto) return;
         var est = new Dic {
-            { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "brilho", Brilho.Ler() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
+            { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "telas", Telas.Estado() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
-            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
-            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
+            { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "novaVersao", Atualizacao.Nova }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
+            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
 
@@ -1722,10 +2089,12 @@ class Painel : Form
             var m = json.Deserialize<Dic>(texto);
             string a = (string)m["a"], v = m.ContainsKey("v") ? Convert.ToString(m["v"]) : "";
             if (a == "pronto") { pronto = true; Enviar(); if (teste != null) Testar(); else if (AbrirAoIniciar) { AbrirAoIniciar = false; AbrirPeloAtalho(); } }
-            else if (a == "altura") { ClientSize = new Size(ClientSize.Width, Escala(int.Parse(v))); if (Visible && teste == null) Posicionar(); }
+            else if (a == "altura") MudarAltura(Escala(int.Parse(v)));
             else if (a == "brilho") Brilho.Mudar(int.Parse(v));
+            else if (a == "tela") Telas.Mudar(v, (string)m["q"], Convert.ToInt32(m["n"]));
             else if (a == "timer") { int min = int.Parse(v); if (min >= 1 && min <= 1440) LigarTimer(min * 60); }
             else if (a == "timercancelar") CancelarTimer();
+            else if (a == "timermais") { if (desligarEm != DateTime.MinValue) LigarTimer((int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) + 900); }
             else if (a == "desvio") { config["desvio"] = !ComDesvio; Salvar(); Desvio.Ligado = ComDesvio; Enviar(); }
             else if (a == "timerforcar") { config["forcar"] = !Forcar; Salvar(); Enviar(); }
             else if (a == "vol") { Som.MudarComSom(int.Parse(v)); Enviar(); }
@@ -1745,12 +2114,18 @@ class Painel : Form
             else if (a == "samsung") NaSamsung(Idioma.T("Alterando na Samsung...", "Changing in Samsung Settings..."), () => Samsung.Alternar(v, samsung));
             else if (a == "hdr") NaSamsung(Idioma.T("Alterando o HDR+...", "Changing HDR+..."), () => Samsung.Hdr(v == "1", samsung));
             else if (a == "ler") LerSamsung();
-            else if (a == "radio") { Radios.Definir(v, Radios.Ligado(v) != true); Enviar(); EnviarLista(v, 2500); }
+            else if (a == "radio")
+            {
+                try { Radios.Definir(v, Radios.Ligado(v) != true); }
+                catch (Exception e) { Log.Escrever("radio " + v + ": " + e.Message); aviso = (v == "wifi" ? "Wi-Fi: " : "Bluetooth: ") + e.Message; }
+                Enviar(); EnviarLista(v, 2500); // the button shows the real state, also after a refusal
+            }
             else if (a == "lista") EnviarLista(v);
-            else if (a == "conectarwifi") ConectarWifi(v, m.ContainsKey("senha") ? Convert.ToString(m["senha"]) : "");
-            else if (a == "conectarbt") ConectarBluetooth(v);
+            else if (a == "conectarwifi") ConectarWifi(v, m.ContainsKey("senha") ? Convert.ToString(m["senha"]) : "", !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
+            else if (a == "conectarbt") ConectarBluetooth(v, !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
             else if (a == "esquecerwifi") EsquecerWifi(v);
-            else if (a == "noite") { LuzNoturna.Alternar(); Enviar(); }
+            else if (a == "removerbt") RemoverBluetooth(v);
+            else if (a == "noite") { noiteQuer = v == "1" ? true : v == "0" ? false : LuzNoturna.Ligada() != true; AplicarNoite(); }
             else if (a == "agenda")
             {
                 bool ligada = false; bool deu = false;
