@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.5.0")]
-[assembly: AssemblyFileVersion("1.0.5.0")]
+[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyFileVersion("1.0.6.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -2092,6 +2092,7 @@ class Painel : Form
             else if (a == "altura") MudarAltura(Escala(int.Parse(v)));
             else if (a == "brilho") Brilho.Mudar(int.Parse(v));
             else if (a == "tela") Telas.Mudar(v, (string)m["q"], Convert.ToInt32(m["n"]));
+            else if (a == "telaselo") { config["telasElo"] = !(config.ContainsKey("telasElo") && Convert.ToBoolean(config["telasElo"])); Salvar(); Enviar(); }
             else if (a == "timer") { int min = int.Parse(v); if (min >= 1 && min <= 1440) LigarTimer(min * 60); }
             else if (a == "timercancelar") CancelarTimer();
             else if (a == "timermais") { if (desligarEm != DateTime.MinValue) LigarTimer((int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) + 900); }

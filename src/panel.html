@@ -137,6 +137,13 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .mudo.mix.eng{justify-content:center}
 .mudo.mix.eng .fi{font-size:16px;transition:transform .3s}
 .mudo.mix.eng.on .fi{transform:rotate(60deg);color:var(--ac)}
+.corrente{position:relative;height:0}
+.corrente button{position:absolute;left:0;top:-11px;width:22px;height:22px;display:grid;place-items:center;background:var(--bg);border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s;z-index:1}
+.corrente button .fi{font-size:13px;width:auto;transform:rotate(90deg)}
+.corrente button:hover{opacity:1}
+.corrente button.on{color:var(--ac);opacity:1}
+.corrente button:active{transform:scale(.88)}
+.t-mac .corrente button{background:none}
 .gaveta .dentro.telasub{padding:4px 0 2px 34px}
 .telasub>small{font-size:12px;color:var(--fraco)}
 .sublinha{display:flex;align-items:center;gap:12px}
@@ -307,8 +314,27 @@ function telas(){
   const v=t.brilho>=0?t.brilho:t.sdr,dois=t.brilho>=0&&t.sdr>=0,aberto=telaAberta===t.id,nome=esc(t.nome),id=esc(t.id);
   const sub=(q,rot,val)=>`<label class="sublinha"><span>${rot}</span><input type="range" min="0" max="100" value="${val}" data-t="${id}" data-q="${q}" aria-label="${nome}: ${rot}"><b>${val}</b></label>`;
   return `<div class="linha" title="${nome}"><span class="sol">${ic('E706')}${l.length>1?`<sub>${i+1}</sub>`:''}</span><input type="range" min="0" max="100" value="${v}" data-t="${id}" data-q="ambos" aria-label="${T('Brilho','Brightness')}: ${nome}"><b>${v}</b>${dois?`<button class="mudo mix eng ${aberto?'on':''}" data-a="telaajuste" data-v="${id}" title="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-expanded="${aberto}">${ic('E713')}</button>`:'<i class="mix"></i>'}</div>
-  ${dois?`<div class="gaveta ${aberto?'ab':''}"><div><div class="dentro telasub"><small>${nome}</small>${sub('ddc',T('Monitor','Monitor'),t.brilho)}${sub('sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div></div></div>`:''}`;
+  ${dois?`<div class="gaveta ${aberto?'ab':''}"><div><div class="dentro telasub"><small>${nome}</small>${sub('ddc',T('Monitor','Monitor'),t.brilho)}${sub('sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div></div></div>`:''}
+  ${i===0&&l.length>1?corrente():''}`;
  }).join('');
+}
+// the chain between the screens: linked, moving one slider moves all of them, keeping the difference between them
+const ligadas=()=>!!(E.config&&E.config.telasElo);
+const corrente=()=>`<div class="corrente"><button class="${ligadas()?'on':''}" data-a="telaselo" title="${ligadas()?T('Telas juntas: clique para soltar','Screens linked: click to unlink'):T('Mexer as telas juntas','Move the screens together')}" aria-pressed="${ligadas()}">${ic('E71B')}</button></div>`;
+const principal=t=>t.brilho>=0?t.brilho:t.sdr;
+let baseTelas=null; // values when the drag started, so a screen stopped at 0 or 100 gets its difference back
+function arrastarJuntas(id,n){
+ const l=E.telas||[];
+ if(!baseTelas)baseTelas=Object.fromEntries(l.map(t=>[t.id,principal(t)]));
+ const passo=n-baseTelas[id];
+ for(const t of l){
+  if(t.id===id||!(t.id in baseTelas))continue;
+  const v=Math.max(0,Math.min(100,baseTelas[t.id]+passo));
+  if(v===principal(t))continue;
+  if(t.brilho>=0)t.brilho=v;if(t.sdr>=0)t.sdr=v;
+  document.querySelectorAll('input[data-t]').forEach(o=>{if(o.dataset.t===t.id){o.value=v;o.nextElementSibling.textContent=v}});
+  enviar({a:'tela',v:t.id,q:'ambos',n:v});
+ }
 }
 // mixer icon like the Windows one: a slider on top, another with the speaker below
 const MIX='<svg viewBox="0 0 22 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5h10M16.4 5H21M1 14.5h6"/><circle cx="13.7" cy="5" r="2.5"/><path d="M10 12.8h1.8l3-2.6v8.6l-3-2.6H10z" fill="currentColor"/><path d="M17.2 12.7q1.3 1.8 0 3.6M19.4 11.2q2.4 3.3 0 6.6"/></svg>';
@@ -566,6 +592,7 @@ document.addEventListener('click',e=>{
  if(a==='samsung'||a==='hdr'){ultimo=`data-a="${a}"`+(a==='samsung'?` data-v="${v}"`:'');if(pendentes.has(ultimo))return;pendentes.add(ultimo);b.classList.add('carregando')}
  // changes color right away, without waiting for the answer
  if(a==='radio'){const alvo=b.closest('.split')||b;alvo.classList.toggle('on');sujo=true}
+ if(a==='telaselo'){E.config.telasElo=!ligadas();baseTelas=null;sujo=true;desenha()}
  if(a==='escuro'||a==='noite'||a==='desvio'||a==='plano'){b.classList.toggle('on');sujo=true}
  enviar({a:b.dataset.a,v:b.dataset.v});
 });
@@ -577,7 +604,9 @@ document.addEventListener('input',e=>{
   if(x){if(q!=='sdr'&&x.brilho>=0)x.brilho=n;if(q!=='ddc'&&x.sdr>=0)x.sdr=n}
   // the main slider carries the two separate ones along
   if(q==='ambos')document.querySelectorAll('input[data-t]').forEach(o=>{if(o!==t&&o.dataset.t===id){o.value=n;o.nextElementSibling.textContent=n}});
-  enviar({a:'tela',v:id,q,n});return;
+  enviar({a:'tela',v:id,q,n});
+  if(q==='ambos'&&ligadas())arrastarJuntas(id,n);
+  return;
  }
  if(k){E[k]=+t.value;if(k==='vol')enviar({a:'volvivo',v:t.value});return}
  const i=itens&&itens.find(i=>i.id===app);if(i){i.vol=+t.value;i.mudo=false}
@@ -585,6 +614,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.dataset.t){baseTelas=null;return} // end of a drag or a key press: the next one starts from the new values
  if(t.id==='editando'){editando=t.value;desenha()}
  else if(t.dataset.s)enviar({a:t.dataset.s,v:t.value});
  else if(t.dataset.k)enviar({a:'set',m:t.dataset.m,f:t.dataset.f,k:t.dataset.k,v:t.value});
