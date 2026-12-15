@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.12.0")]
-[assembly: AssemblyFileVersion("1.0.12.0")]
+[assembly: AssemblyVersion("1.0.13.0")]
+[assembly: AssemblyFileVersion("1.0.13.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -514,7 +514,7 @@ static class Telas
     }
 }
 
-/* asks GitHub once a day whether there is a newer release; it only shows a button, nothing is installed by itself */
+/* asks GitHub every hour whether there is a newer release; it installs it by itself (setting on, window closed) or with the Update button */
 static class Atualizacao
 {
     public const string PROJETO = "https://github.com/lealbbruno/WinQuickPanel", PAGINA = PROJETO + "/releases/latest";
@@ -523,10 +523,10 @@ static class Atualizacao
     public static volatile string Nova = ""; // the newer version, like "1.0.5"
     static DateTime ultima = DateTime.MinValue; static int quieto;
 
-    // opening the panel also looks, at most every 3 hours, so a new version shows up without waiting for the daily check
+    // opening the panel also looks, at most once an hour
     public static void AoAbrir(Action achou)
     {
-        if ((DateTime.UtcNow - ultima).TotalHours < 3 || Estado == "procurando" || Estado == "baixando" || Interlocked.Exchange(ref quieto, 1) == 1) return;
+        if ((DateTime.UtcNow - ultima).TotalHours < 1 || Estado == "procurando" || Estado == "baixando" || Interlocked.Exchange(ref quieto, 1) == 1) return;
         System.Threading.Tasks.Task.Run(() =>
         {
             try { string antes = Estado; Procurar(); if (Estado == "nova") achou(); else if (Estado == "erro") Estado = antes; }
@@ -546,7 +546,7 @@ static class Atualizacao
         {
             while (true)
             {
-                if ((DateTime.UtcNow - ultima).TotalHours >= 24 && Estado != "baixando")
+                if ((DateTime.UtcNow - ultima).TotalHours >= 1 && Estado != "baixando")
                 {
                     string antes = Estado; Procurar();
                     if (Estado == "nova") achou(); else Estado = antes; // only speaks up when there is something new
@@ -2000,9 +2000,20 @@ class Painel : Form
             {
                 Action mandar = () =>
                 {
-                    var itens = qual == "som" ? Misturador.Ler() : qual == "wifi" ? Listas.Wifi() : Listas.Bluetooth();
+                    // --demo (pictures for the README): made-up programs and outputs instead of the ones on this PC
+                    bool demo = Array.IndexOf(Environment.GetCommandLineArgs(), "--demo") > 0 && qual == "som";
+                    var itens = demo ? new List<Dic> {
+                            new Dic { { "id", "a" }, { "nome", Idioma.T("Sons do sistema", "System sounds") }, { "vol", 100 }, { "mudo", false }, { "icone", "" }, { "tocando", false } },
+                            new Dic { { "id", "b" }, { "nome", Idioma.T("Música", "Music") }, { "vol", 80 }, { "mudo", false }, { "icone", "" }, { "tocando", true } },
+                            new Dic { { "id", "c" }, { "nome", Idioma.T("Navegador", "Browser") }, { "vol", 65 }, { "mudo", false }, { "icone", "" }, { "tocando", false } },
+                            new Dic { { "id", "d" }, { "nome", Idioma.T("Chamada de vídeo", "Video call") }, { "vol", 100 }, { "mudo", true }, { "icone", "" }, { "tocando", false } } }
+                        : qual == "som" ? Misturador.Ler() : qual == "wifi" ? Listas.Wifi() : Listas.Bluetooth();
                     var dados = new Dic { { "lista", qual }, { "itens", itens } };
-                    if (qual == "som") try { dados["saidas"] = SaidaSom.Ler(); } catch (Exception x) { Log.Escrever("sound output: " + x.Message); }
+                    if (demo) dados["saidas"] = new List<Dic> {
+                            new Dic { { "id", "1" }, { "nome", Idioma.T("Alto-falantes", "Speakers") }, { "padrao", true } },
+                            new Dic { { "id", "2" }, { "nome", Idioma.T("Fones de ouvido (Bluetooth)", "Headphones (Bluetooth)") }, { "padrao", false } },
+                            new Dic { { "id", "3" }, { "nome", "Monitor (HDMI)" }, { "padrao", false } } };
+                    else if (qual == "som") try { dados["saidas"] = SaidaSom.Ler(); } catch (Exception x) { Log.Escrever("sound output: " + x.Message); }
                     string s = new JavaScriptSerializer().Serialize(dados);
                     BeginInvoke((Action)(() => web.CoreWebView2.PostWebMessageAsJson(s)));
                 };

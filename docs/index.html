@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WinQuickPanel</title>
-<meta name="description" content="Quick controls for Windows 11 laptops, one click away in the tray.">
+<meta name="description" content="Quick controls for Windows 11 laptops and desktops, one click away in the tray.">
 <meta property="og:title" content="WinQuickPanel">
-<meta property="og:description" content="Quick controls for Windows 11 laptops, one click away in the tray.">
+<meta property="og:description" content="Quick controls for Windows 11 laptops and desktops, one click away in the tray.">
 <link rel="icon" href="images/logo.png">
 <style>
 :root{color-scheme:dark;--bg:#1f1f1f;--txt:#fff;--soft:#bdbdbd;--line:#3a3a3a;--link:#70c0fb}
@@ -40,7 +40,7 @@ dl{display:grid;grid-template-columns:max-content 1fr;border-top:1px solid var(-
 dt,dd{padding:14px 0;border-bottom:1px solid var(--line)}
 dt{font-weight:600;padding-right:48px}
 dd{color:var(--soft)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px 32px;align-items:start}
 .two img{border-radius:10px;border:1px solid var(--line)}
 .two p{margin-top:12px;color:var(--soft)}
 .last{padding-bottom:72px}
@@ -52,31 +52,35 @@ dd{color:var(--soft)}
 <body>
 <header class="wrap">
 <div class="name"><img src="images/logo.png" width="40" height="40" alt="">WinQuickPanel</div>
-<h1>Your laptop’s controls, one click away</h1>
-<p>Turn things on and off from the tray, without opening Settings. With extras for Samsung laptops.</p>
+<h1>Your PC’s controls, one click away</h1>
+<p>Wi-Fi, sound, brightness for every monitor and power settings in one panel by the clock. With extras for Samsung laptops.</p>
 <a class="get" href="https://github.com/lealbbruno/WinQuickPanel/releases/latest/download/WinQuickPanel-Setup.exe"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 18h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Windows 11</a>
-<p class="note">No administrator rights needed.</p>
-<div class="desk"><img class="panel" src="images/panel.png" width="1080" height="986" alt="Panel with Wi-Fi, Bluetooth, music, brightness, volume, performance modes and a shutdown timer"><div class="bar" aria-hidden="true"><img src="images/logo.png" alt=""></div></div>
+<p class="note">Free and open source. No administrator rights needed. Updates itself.</p>
+<div class="desk"><img class="panel" src="images/panel.png" width="1080" height="834" alt="Panel with power cards, Wi-Fi, Bluetooth, music, brightness, volume and a shutdown button"><div class="bar" aria-hidden="true"><img src="images/logo.png" alt=""></div></div>
 </header>
 <main class="wrap">
 <section><h2>What it controls</h2>
 <dl>
-<dt>Connections</dt><dd>Wi-Fi and Bluetooth, with the network and device lists and battery levels</dd>
-<dt>Music</dt><dd>Cover, title and playback buttons for whatever is playing</dd>
-<dt>Sound</dt><dd>Main volume and a separate volume for each app</dd>
-<dt>Display</dt><dd>Brightness, night light, dark theme and refresh rate</dd>
-<dt>Power</dt><dd>Display, sleep and hibernate timeouts, plugged in and on battery</dd>
-<dt>Shutdown timer</dt><dd>Turns the computer off after the time you pick</dd>
-<dt>Themes</dt><dd>Windows, Glass, Soft and Galaxy, each in light, dark or following Windows</dd>
-<dt>Samsung laptops</dt><dd>Performance modes, with one mode when plugged in and another on battery, battery protection, Dolby Atmos, camera block, HDR+, Vision Booster and USB charging</dd>
+<dt>Connections</dt><dd>Wi-Fi and Bluetooth, with the network and device lists, connect, forget and remove, and battery levels</dd>
+<dt>Music</dt><dd>Cover, title, time and playback buttons for whatever is playing</dd>
+<dt>Sound</dt><dd>Pick the output (speakers, headphones, monitor), main volume and a separate volume for each app</dd>
+<dt>Brightness</dt><dd>One slider for each screen: the laptop panel, external monitors (DDC/CI) and SDR content brightness with HDR on. Link the screens to move them together</dd>
+<dt>Display</dt><dd>Night light, dark theme and refresh rate</dd>
+<dt>Power</dt><dd>Display, sleep and hibernate timeouts, for plugged in and on battery, or a single set on desktops</dd>
+<dt>Shut down</dt><dd>Turns the computer off after the time you pick</dd>
+<dt>Taskbar</dt><dd>Opens from the network, volume and battery icons instead of the Windows panel (Shift or Alt + click still opens the Windows one)</dd>
+<dt>Settings</dt><dd>Four themes (Windows, Glass, Soft, Galaxy) in light, dark or following Windows, start with Windows, start minimized and automatic updates</dd>
+<dt>Samsung laptops</dt><dd>Performance modes, with one mode when plugged in and another on battery, battery protection, Dolby Atmos, camera block, HDR+, Vision Booster, easy Bluetooth and USB charging</dd>
 </dl></section>
 <section class="two">
-<div><img src="images/mixer.png" width="1080" height="896" loading="lazy" alt="Volume sliders for each program"><p>Volume per app</p></div>
-<div><img src="images/other-laptops.png" width="1080" height="741" loading="lazy" alt="Panel without the Samsung features"><p>On other laptops, the Samsung buttons stay hidden</p></div>
+<div><img src="images/sound.png" width="1080" height="834" loading="lazy" alt="Sound page with output devices and volume per app"><p>Choose where the sound goes and set each app’s volume</p></div>
+<div><img src="images/desktop.png" width="1080" height="657" loading="lazy" alt="Panel on a desktop with two linked brightness sliders"><p>On desktops: one brightness slider per monitor, linked or apart</p></div>
+<div><img src="images/settings.png" width="1080" height="834" loading="lazy" alt="Settings page with themes, startup options and automatic updates"><p>Settings: theme, startup and automatic updates</p></div>
+<div><img src="images/themes.png" width="1092" height="882" loading="lazy" alt="The four themes: Windows, Glass, Soft and Galaxy"><p>Four themes, light or dark</p></div>
 </section>
 <section class="last"><h2>Before you install</h2>
 <p>The program is not digitally signed, so Windows may show “Windows protected your PC”. Click <b>More info</b>, then <b>Run anyway</b>.</p>
-<p>Tested on a Samsung Galaxy Book6 Pro with Windows in Portuguese. Other brands have only been simulated so far. <a href="https://github.com/lealbbruno/WinQuickPanel#compatibility">See compatibility</a>.</p></section>
+<p>Tested on a Samsung Galaxy Book6 Pro and on a desktop with two monitors, both with Windows in Portuguese. Laptops of other brands have only been simulated so far. <a href="https://github.com/lealbbruno/WinQuickPanel#compatibility">See compatibility</a>.</p></section>
 </main>
 <footer><div class="wrap"><a href="https://github.com/lealbbruno/WinQuickPanel">Source code</a> · <a href="https://github.com/lealbbruno/WinQuickPanel/issues">Report a problem</a><br>Independent project, not affiliated with Samsung or Microsoft.</div></footer>
 </body>
