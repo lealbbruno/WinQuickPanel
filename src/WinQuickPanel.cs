@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
+[assembly: AssemblyVersion("1.0.9.0")]
+[assembly: AssemblyFileVersion("1.0.9.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -576,7 +576,12 @@ static class Atualizacao
                 if (!certo) throw new Exception("the download is not a newer installer (" + info.FileVersion + ")");
                 if (teste) { Log.Escrever("TESTE update: downloaded " + info.FileVersion + ", " + new FileInfo(setup).Length + " bytes, would run it now"); File.Delete(setup); return; }
                 Log.Escrever("update: installing " + info.FileVersion);
-                Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = false });
+                using (var instalador = Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = false }))
+                {
+                    // a working installer closes this program; still here after it ends (or after 5 minutes) means it failed
+                    bool acabou = instalador.WaitForExit(300000);
+                    throw new Exception(acabou ? "the installer ended without updating (code " + instalador.ExitCode + ")" : "the installer took too long");
+                }
             }
             catch (Exception e) { Estado = "falhou"; Log.Escrever("update: " + e.Message); mudou(); }
         });
@@ -868,7 +873,7 @@ static class Listas
                 if (d.Name == "") continue;
                 object e; string end = d.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out e) ? Convert.ToString(e) : "";
                 if (!achados.ContainsKey(d.Name)) achados[d.Name] = new Dic { { "nome", d.Name }, { "ligado", ligado }, { "audio", i == 0 }, { "end", end } };
-                else if (ligado) achados[d.Name]["ligado"] = true;
+                else if (ligado && !(bool)achados[d.Name]["ligado"]) { achados[d.Name]["ligado"] = true; if (end != "") achados[d.Name]["end"] = end; } // the row shows the connected one, so it acts on that one
             }
         var pilhas = BateriaBluetooth.Ler();
         foreach (var x in achados)
@@ -1645,9 +1650,9 @@ class Painel : Form
         Enviar();
     }
     DateTime desligarEm = DateTime.MinValue; bool avisou;
-    public bool AbrirAoIniciar;
+    public volatile bool AbrirAoIniciar;
     int modo = -2, indo = -1; bool naTomada; // indo: Samsung mode being switched on (-1 = none)
-    bool pronto, ocupado; string aviso = ""; DateTime escondidoEm = DateTime.MinValue;
+    volatile bool pronto; bool ocupado; string aviso = ""; DateTime escondidoEm = DateTime.MinValue;
 
     public Painel(string teste)
     {
@@ -1745,7 +1750,7 @@ class Painel : Form
 
     public void AbrirPeloAtalho()
     {
-        if (!pronto) return;
+        if (!pronto) { AbrirAoIniciar = true; if (!pronto) return; AbrirAoIniciar = false; } // still starting: opens as soon as the interface is ready
         BeginInvoke((Action)(() => { if (Visible) return; Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); }));
     }
 
@@ -2185,7 +2190,7 @@ class Painel : Form
             else if (a == "escuro")
             {
                 int claro = Escuro() ? 1 : 0;
-                using (var k = Registry.CurrentUser.OpenSubKey(TEMA_WIN, true)) { k.SetValue("AppsUseLightTheme", claro); k.SetValue("SystemUsesLightTheme", claro); }
+                using (var k = Registry.CurrentUser.CreateSubKey(TEMA_WIN)) { k.SetValue("AppsUseLightTheme", claro); k.SetValue("SystemUsesLightTheme", claro); }
                 Enviar();
             }
             else if (a == "midia")

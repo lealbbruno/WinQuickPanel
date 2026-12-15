@@ -137,8 +137,11 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .mudo.mix.eng{justify-content:center}
 .mudo.mix.eng .fi{font-size:16px;transition:transform .3s}
 .mudo.mix.eng.on .fi{transform:rotate(60deg);color:var(--ac)}
-.corrente{position:relative;height:0}
-.corrente button{position:absolute;left:0;top:-11px;width:22px;height:22px;display:grid;place-items:center;background:var(--bg);border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s;z-index:1}
+/* the chain hangs from the second screen's row, exactly in the middle of the space above it, whatever is up there (a closed drawer included) */
+.linha.com-corrente{position:relative;margin-top:10px}
+.gaveta.gtela:not(.ab){margin-top:-14px} /* a closed drawer takes no room: the space between two screens is the same with or without a gear */
+.corrente{position:absolute;left:0;top:-23px}
+.corrente button{width:22px;height:22px;display:grid;place-items:center;background:var(--bg);border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s;z-index:1}
 .corrente button .fi{font-size:13px;width:auto;transform:rotate(90deg)}
 .corrente button:hover{opacity:1}
 .corrente button.on{color:var(--ac);opacity:1}
@@ -313,9 +316,8 @@ function telas(){
  return l.map((t,i)=>{
   const v=t.brilho>=0?t.brilho:t.sdr,dois=t.brilho>=0&&t.sdr>=0,aberto=telaAberta===t.id,nome=esc(t.nome),id=esc(t.id);
   const sub=(q,rot,val)=>`<label class="sublinha"><span>${rot}</span><input type="range" min="0" max="100" value="${val}" data-t="${id}" data-q="${q}" aria-label="${nome}: ${rot}"><b>${val}</b></label>`;
-  return `<div class="linha" title="${nome}"><span class="sol">${ic('E706')}${l.length>1?`<sub>${i+1}</sub>`:''}</span><input type="range" min="0" max="100" value="${v}" data-t="${id}" data-q="ambos" aria-label="${T('Brilho','Brightness')}: ${nome}"><b>${v}</b>${dois?`<button class="mudo mix eng ${aberto?'on':''}" data-a="telaajuste" data-v="${id}" title="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-expanded="${aberto}">${ic('E713')}</button>`:'<i class="mix"></i>'}</div>
-  ${dois?`<div class="gaveta ${aberto?'ab':''}"><div><div class="dentro telasub"><small>${nome}</small>${sub('ddc',T('Monitor','Monitor'),t.brilho)}${sub('sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div></div></div>`:''}
-  ${i===0&&l.length>1?corrente():''}`;
+  return `<div class="linha ${i===1?'com-corrente':''}" title="${nome}">${i===1?corrente():''}<span class="sol">${ic('E706')}${l.length>1?`<sub>${i+1}</sub>`:''}</span><input type="range" min="0" max="100" value="${v}" data-t="${id}" data-q="ambos" aria-label="${T('Brilho','Brightness')}: ${nome}"><b>${v}</b>${dois?`<button class="mudo mix eng ${aberto?'on':''}" data-a="telaajuste" data-v="${id}" title="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-expanded="${aberto}">${ic('E713')}</button>`:'<i class="mix"></i>'}</div>
+  ${dois?`<div class="gaveta gtela ${aberto?'ab':''}"><div><div class="dentro telasub"><small>${nome}</small>${sub('ddc',T('Monitor','Monitor'),t.brilho)}${sub('sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div></div></div>`:''}`;
  }).join('');
 }
 // the chain between the screens: linked, moving one slider moves all of them, keeping the difference between them
@@ -601,6 +603,7 @@ document.addEventListener('input',e=>{
  t.nextElementSibling.textContent=t.value;
  if(t.dataset.t){
   const id=t.dataset.t,q=t.dataset.q,n=+t.value,x=(E.telas||[]).find(x=>x.id===id);
+  if(q==='ambos'&&ligadas()&&!baseTelas)baseTelas=Object.fromEntries((E.telas||[]).map(t=>[t.id,principal(t)])); // before this screen changes, or the first step is lost
   if(x){if(q!=='sdr'&&x.brilho>=0)x.brilho=n;if(q!=='ddc'&&x.sdr>=0)x.sdr=n}
   // the main slider carries the two separate ones along
   if(q==='ambos')document.querySelectorAll('input[data-t]').forEach(o=>{if(o!==t&&o.dataset.t===id){o.value=n;o.nextElementSibling.textContent=n}});
