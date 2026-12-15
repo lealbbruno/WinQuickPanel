@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.10.0")]
-[assembly: AssemblyFileVersion("1.0.10.0")]
+[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyFileVersion("1.0.11.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -999,6 +999,7 @@ interface IAparelhoAudio
 {
     int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
     int OpenPropertyStore(int acesso, out IPropriedades p);
+    int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
 }
 [StructLayout(LayoutKind.Sequential)] struct Chave { public Guid conjunto; public int id; }
 [StructLayout(LayoutKind.Sequential)] struct Valor { public short tipo, r1, r2, r3; public IntPtr p, p2; }
@@ -1015,6 +1016,54 @@ interface IConector
 [StructLayout(LayoutKind.Sequential)] struct KsPropriedade { public Guid conjunto; public int id, flags; }
 [Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IKsControl { [PreserveSig] int KsProperty(ref KsPropriedade p, int tam, IntPtr dados, int tamDados, out int devolvido); }
+
+/* sound output: the active speakers and headphones, and switching the one Windows uses (the same call the Windows
+   panel makes; the interface isn't documented but has been stable since Windows 7) */
+[Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPolicyConfig
+{
+    int f0(); int f1(); int f2(); int f3(); int f4(); int f5(); int f6(); int f7(); int f8(); int f9();
+    [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int papel);
+}
+[ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class PolicyConfigClient { }
+
+static class SaidaSom
+{
+    public static List<Dic> Ler()
+    {
+        var r = new List<Dic>();
+        var e = (IEnumAudio)new MMDeviceEnumerator();
+        string padrao = "";
+        try { IAparelhoAudio d; if (e.GetDefaultAudioEndpoint(0, 1, out d) == 0) d.GetId(out padrao); } catch { }
+        IColecaoAudio col; Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out col)); // speakers, only the ones active now
+        int n; col.GetCount(out n);
+        for (int i = 0; i < n; i++)
+        {
+            try
+            {
+                IAparelhoAudio d; col.Item(i, out d);
+                string id; d.GetId(out id);
+                IPropriedades p; d.OpenPropertyStore(0, out p);
+                var k = new Chave { conjunto = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), id = 14 };
+                Valor v; p.GetValue(ref k, out v);
+                string nome = v.tipo == 31 ? Marshal.PtrToStringUni(v.p) : "";
+                r.Add(new Dic { { "id", id }, { "nome", string.IsNullOrEmpty(nome) ? Idioma.T("Saída de som", "Sound output") : nome }, { "padrao", id == padrao } });
+            }
+            catch (Exception x) { Log.Escrever("sound output: " + x.Message); }
+        }
+        r.Sort((a, b) => string.Compare((string)a["nome"], (string)b["nome"]));
+        return r;
+    }
+
+    // for music and videos, for the system and for calls, like the Windows panel
+    public static bool Escolher(string id)
+    {
+        var c = (IPolicyConfig)new PolicyConfigClient();
+        bool ok = true;
+        for (int papel = 0; papel < 3; papel++) { int hr = c.SetDefaultEndpoint(id, papel); if (hr < 0) { ok = false; Log.Escrever("sound output: Windows answered 0x" + hr.ToString("X8")); } }
+        return ok;
+    }
+}
 
 static class AudioBluetooth
 {
@@ -1925,7 +1974,9 @@ class Painel : Form
                 Action mandar = () =>
                 {
                     var itens = qual == "som" ? Misturador.Ler() : qual == "wifi" ? Listas.Wifi() : Listas.Bluetooth();
-                    string s = new JavaScriptSerializer().Serialize(new Dic { { "lista", qual }, { "itens", itens } });
+                    var dados = new Dic { { "lista", qual }, { "itens", itens } };
+                    if (qual == "som") try { dados["saidas"] = SaidaSom.Ler(); } catch (Exception x) { Log.Escrever("sound output: " + x.Message); }
+                    string s = new JavaScriptSerializer().Serialize(dados);
                     BeginInvoke((Action)(() => web.CoreWebView2.PostWebMessageAsJson(s)));
                 };
                 mandar(); // shows what is already known right away
@@ -2181,6 +2232,7 @@ class Painel : Form
             else if (a == "volvivo") Som.Mudar(int.Parse(v));
             else if (a == "volapp") Misturador.Mudar((string)m["m"], int.Parse(v));
             else if (a == "mudoapp") { Misturador.AlternarMudo(v); EnviarLista("som"); }
+            else if (a == "saida") System.Threading.Tasks.Task.Run(() => { try { SaidaSom.Escolher(v); } catch (Exception x) { Log.Escrever("sound output: " + x.Message); } BeginInvoke((Action)(() => { EnviarLista("som"); Enviar(); })); });
             else if (a == "mudo") { Som.AlternarMudo(); Enviar(); }
             else if (a == "set")
             {

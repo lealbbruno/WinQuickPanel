@@ -139,6 +139,18 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .mudo.mix.eng.on .fi{transform:rotate(60deg);color:var(--ac)}
 /* the chain hangs from the second screen's row, exactly in the middle of the space above it, whatever is up there (a closed drawer included) */
 .linha.com-corrente{position:relative;margin-top:10px}
+/* an output looks like the volume cards below it: same card, same 32 px icon, two lines of the same height */
+#painel>div.saidas{display:flex;flex-direction:column;gap:4px;flex:none}
+.saidas>small{font-size:12px;color:var(--fraco);margin:0 0 2px 2px}
+.saida{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px 14px;transition:border-color .2s,filter .15s}
+.saida:hover{filter:brightness(1.08)}
+.saida .sicone{width:32px;height:32px;display:grid;place-items:center;flex:none}
+.saida .sicone .fi{font-size:20px}
+.saida>div{flex:1;min-width:0}
+.saida small{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.saida em{display:block;font-style:normal;font-size:12px;line-height:16px;margin-top:4px;color:var(--fraco)}
+.saida.on{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
+.saida.on em{color:var(--ac)}
 .gaveta.gtela:not(.ab){margin-top:-14px} /* a closed drawer takes no room: the space between two screens is the same with or without a gear */
 .corrente{position:absolute;left:0;top:-23px}
 .corrente button{width:22px;height:22px;display:grid;place-items:center;background:var(--bg);border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s;z-index:1}
@@ -340,7 +352,7 @@ function arrastarJuntas(id,n){
 }
 // mixer icon like the Windows one: a slider on top, another with the speaker below
 const MIX='<svg viewBox="0 0 22 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5h10M16.4 5H21M1 14.5h6"/><circle cx="13.7" cy="5" r="2.5"/><path d="M10 12.8h1.8l3-2.6v8.6l-3-2.6H10z" fill="currentColor"/><path d="M17.2 12.7q1.3 1.8 0 3.6M19.4 11.2q2.4 3.3 0 6.6"/></svg>';
-const slider=(k,icone,nome)=>E[k]<0?'':`<div class="linha">${k==='vol'?`<button class="mudo" data-a="mudo" title="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}">${ic(E.mudo?'E74F':icone)}</button>`:ic(icone)}<input type="range" min="0" max="100" value="${E[k]}" data-s="${k}" aria-label="${nome}"><b>${E[k]}</b>${k==='vol'?`<button class="mudo mix" data-a="pagina" data-v="som" title="${T('Volume por aplicativo','Volume per app')}" aria-label="${T('Volume por aplicativo','Volume per app')}">${MIX}${ic('E76C')}</button>`:'<i class="mix"></i>'}</div>`;
+const slider=(k,icone,nome)=>E[k]<0?'':`<div class="linha">${k==='vol'?`<button class="mudo" data-a="mudo" title="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}">${ic(E.mudo?'E74F':icone)}</button>`:ic(icone)}<input type="range" min="0" max="100" value="${E[k]}" data-s="${k}" aria-label="${nome}"><b>${E[k]}</b>${k==='vol'?`<button class="mudo mix" data-a="pagina" data-v="som" title="${T('Saída de som e volume por aplicativo','Sound output and volume per app')}" aria-label="${T('Saída de som e volume por aplicativo','Sound output and volume per app')}">${MIX}${ic('E76C')}</button>`:'<i class="mix"></i>'}</div>`;
 function seletor(f,k,m=editando){
  const atual=E.config.modos[m][f][k];
  let ops=k==='hz'?E.hzs.slice():TEMPOS.slice();
@@ -515,13 +527,16 @@ function mostrarRede(){
 }
 const trafego=`<div class="trafego"><div><small>↓ Download</small><b id="baixa">...</b><small id="totalD"></small></div><div><small style="color:var(--ac)">↑ Upload</small><b id="sobe">...</b><small id="totalU"></small></div><svg viewBox="0 0 59 38" preserveAspectRatio="none" aria-label="${T('Uso da rede no último minuto','Network usage in the last minute')}"><polyline id="linhaD" stroke="var(--txt)"/><polyline id="linhaU" stroke="var(--ac)"/></svg></div>`;
 // per-app volume: the main one on top and a slider for each program
+// sound outputs (speakers, headphones, monitor): the one in use is marked; a click switches Windows to it
+let saidas=[];
+const listaSaidas=()=>saidas.length?`<div class="saidas"><small>${T('Dispositivo de saída','Output device')}</small>${saidas.map(s=>`<button class="saida ${s.padrao?'on':''}" data-a="saida" data-v="${esc(s.id)}" aria-pressed="${s.padrao}"><span class="sicone">${ic(/fone|headphone|headset|fones/i.test(s.nome)?'E7F6':/hdmi|monitor|display|tv/i.test(s.nome)?'E7F4':'E7F5')}</span><div><small title="${esc(s.nome)}">${esc(s.nome)}</small><em>${s.padrao?T('Em uso','In use'):T('Usar esta saída','Use this output')}</em></div></button>`).join('')}</div>`:'';
 function desenhaSom(){
  const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
  const faixa=(desenho,nome,vol,mudo,acao,id,barra,extra)=>`<div class="faixa ${mudo?'calado':''}"><button class="mudo" data-a="${acao}" data-v="${esc(id)}" title="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}: ${esc(nome)}">${desenho}${mudo?`<span class="x">${ic('E74F')}</span>`:''}</button><div><small>${esc(nome)}${extra||''}</small><div class="linha"><input type="range" min="0" max="100" value="${vol}" ${barra} aria-label="${esc(nome)}"><b>${vol}</b></div></div></div>`;
  const apps=itens===null?`<div class="item">${T('Procurando...','Searching...')}</div>`:itens.map(i=>faixa(i.icone?`<img src="data:image/png;base64,${i.icone}" alt="">`:ic('E770'),i.nome,i.vol,i.mudo,'mudoapp',i.id,`data-app="${esc(i.id)}"`,i.tocando?` <em>${T('tocando','playing')}</em>`:'')).join('')||`<div class="item">${T('Nenhum programa usando o som','No program is using sound')}</div>`;
  const rolagem=document.querySelector('.itens'),topo=rolagem?rolagem.scrollTop:0;
- pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${T('Volume por aplicativo','Volume per app')}</b></div>
-  ${E.vol<0?'':faixa(ic('E767'),T('Volume geral','Main volume'),E.vol,E.mudo,'mudo','','data-s="vol"')}<div class="itens">${apps}</div><button class="link" data-a="abrir" data-v="ms-settings:apps-volume">${T('Mais configurações de som','More sound settings')}</button>`);
+ pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${T('Som','Sound')}</b></div>
+  ${listaSaidas()}${E.vol<0?'':faixa(ic('E767'),T('Volume geral','Main volume'),E.vol,E.mudo,'mudo','','data-s="vol"')}<div class="itens">${apps}</div><button class="link" data-a="abrir" data-v="ms-settings:apps-volume">${T('Mais configurações de som','More sound settings')}</button>`);
  const nova=document.querySelector('.itens');if(nova)nova.scrollTop=topo;
 }
 // while the page is open, follows programs that start or stop playing
@@ -588,6 +603,7 @@ document.addEventListener('click',e=>{
   if(confirmar!==v){confirmar=v;desenha();return}
   enviar({a:pagina==='wifi'?'esquecerwifi':'removerbt',v});conectando=v;esquecendo=true;confirmar=null;falha='';desenha();return;
  }
+ if(a==='saida'){saidas.forEach(s=>s.padrao=s.id===v);desenha();enviar({a,v});return}
  if(a==='telaajuste'){telaAberta=telaAberta===v?null:v;desenha();return}
  if(a==='fonte'){fonteAberta=fonteAberta===v?null:v;desenha();return}
  if(a==='modo'){if(E.indo>=0||+v===E.modo)return;editando=v;E.indo=+v;enviar({a,v});desenha();return}
@@ -632,7 +648,7 @@ if(host){host.addEventListener('message',e=>{
   const igual=m=>m&&JSON.stringify([m.titulo,m.artista,m.capa,m.fonte,m.tocando]),mudou=igual(M)!==igual(d.musica);
   M=d.musica;if(mudou&&!pagina)desenha();mostrarTempo();return;
  }
- if(d.lista){if(d.lista===pagina){itens=d.itens;if(d.fim&&(!d.nome||d.nome===conectando)){conectando=null;esquecendo=false;falha=d.erro||'';if(!falha)selecionado=null}desenha()}return} // an older request finishing doesn't clear the one in progress
+ if(d.lista){if(d.saidas)saidas=d.saidas;if(d.lista===pagina){itens=d.itens;if(d.fim&&(!d.nome||d.nome===conectando)){conectando=null;esquecendo=false;falha=d.erro||'';if(!falha)selecionado=null}desenha()}return} // an older request finishing doesn't clear the one in progress
  E=d;if(!E.ocupado)pendentes.clear();
  if(!E.falta)fimTimer=0;else if(Math.abs(fimTimer-(Date.now()+E.falta*1000))>2000)fimTimer=Date.now()+E.falta*1000;
  desenha();
