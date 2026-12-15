@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.7.0")]
-[assembly: AssemblyFileVersion("1.0.7.0")]
+[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyFileVersion("1.0.8.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -519,14 +519,14 @@ static class Atualizacao
 {
     public const string PROJETO = "https://github.com/lealbbruno/WinQuickPanel", PAGINA = PROJETO + "/releases/latest";
     public static readonly Version Versao = Assembly.GetExecutingAssembly().GetName().Version;
-    public static volatile string Estado = ""; // procurando (checking), atual (up to date), nova (newer one available) or erro
+    public static volatile string Estado = ""; // procurando (checking), atual (up to date), nova (newer one available), erro, baixando (updating) or falhou (update failed)
     public static volatile string Nova = ""; // the newer version, like "1.0.5"
     static DateTime ultima = DateTime.MinValue; static int quieto;
 
     // opening the panel also looks, at most every 3 hours, so a new version shows up without waiting for the daily check
     public static void AoAbrir(Action achou)
     {
-        if ((DateTime.UtcNow - ultima).TotalHours < 3 || Estado == "procurando" || Interlocked.Exchange(ref quieto, 1) == 1) return;
+        if ((DateTime.UtcNow - ultima).TotalHours < 3 || Estado == "procurando" || Estado == "baixando" || Interlocked.Exchange(ref quieto, 1) == 1) return;
         System.Threading.Tasks.Task.Run(() =>
         {
             try { string antes = Estado; Procurar(); if (Estado == "nova") achou(); else if (Estado == "erro") Estado = antes; }
@@ -546,7 +546,7 @@ static class Atualizacao
         {
             while (true)
             {
-                if ((DateTime.UtcNow - ultima).TotalHours >= 24)
+                if ((DateTime.UtcNow - ultima).TotalHours >= 24 && Estado != "baixando")
                 {
                     string antes = Estado; Procurar();
                     if (Estado == "nova") achou(); else Estado = antes; // only speaks up when there is something new
@@ -555,6 +555,31 @@ static class Atualizacao
             }
         });
         t.IsBackground = true; t.Start();
+    }
+    /* the Update button: downloads the installer of the latest release and runs it without windows; the installer closes
+       this program, replaces the files (shortcuts and icons included) and opens it again. Any failure falls back to the page */
+    public static void Instalar(Action mudou)
+    {
+        if (Estado == "baixando") return;
+        Estado = "baixando"; mudou();
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+                string setup = Path.Combine(Path.GetTempPath(), "WinQuickPanel-Setup-" + (Nova == "" ? "novo" : Nova) + ".exe");
+                using (var w = new System.Net.WebClient()) { w.Headers.Add("User-Agent", "WinQuickPanel"); w.DownloadFile(PROJETO + "/releases/latest/download/WinQuickPanel-Setup.exe", setup); }
+                // only a real installer of a newer version runs
+                var info = FileVersionInfo.GetVersionInfo(setup); Version v;
+                bool teste = Array.IndexOf(Environment.GetCommandLineArgs(), "--teste-atualizar") > 0; // checks the download, installs nothing
+                bool certo = new FileInfo(setup).Length > 500000 && Version.TryParse((info.FileVersion ?? "").Trim(), out v) && (new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0)) > Versao || teste);
+                if (!certo) throw new Exception("the download is not a newer installer (" + info.FileVersion + ")");
+                if (teste) { Log.Escrever("TESTE update: downloaded " + info.FileVersion + ", " + new FileInfo(setup).Length + " bytes, would run it now"); File.Delete(setup); return; }
+                Log.Escrever("update: installing " + info.FileVersion);
+                Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = false });
+            }
+            catch (Exception e) { Estado = "falhou"; Log.Escrever("update: " + e.Message); mudou(); }
+        });
     }
     static void Procurar()
     {
@@ -2172,7 +2197,8 @@ class Painel : Form
             else if (a == "abrir" && (v.StartsWith("ms-settings:") || v.StartsWith("samsungsettings15:"))) { if (v.StartsWith("samsungsettings15:")) Samsung.Limpar(); Process.Start(v); Esconder(); }
             else if (a == "procurar") Atualizacao.ProcurarAgora(() => BeginInvoke((Action)Enviar));
             else if (a == "projeto") { Process.Start(Atualizacao.PROJETO); Esconder(); }
-            else if (a == "novaversao") { Process.Start(Atualizacao.PAGINA); Esconder(); }
+            else if (a == "novaversao") Atualizacao.Instalar(() => BeginInvoke((Action)Enviar));
+            else if (a == "novapagina") { Process.Start(Atualizacao.PAGINA); Esconder(); }
             else if (a == "fechar") Esconder();
         }
         catch (Exception e) { Log.Escrever("message " + (texto.Contains("\"senha\"") ? "(contains a password)" : texto) + ": " + e); }
@@ -2299,6 +2325,11 @@ class Painel : Form
             var r = Stopwatch.StartNew(); Mostrar(); Log.Escrever("TESTE abrir " + r.ElapsedMilliseconds + " ms, ficou em " + Location);
             r.Restart(); Esconder(); Log.Escrever("TESTE fechar " + r.ElapsedMilliseconds + " ms, visível=" + Visible);
             Show(); foto(); return;
+        }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-atualizar")
+        {
+            Atualizacao.Instalar(() => Log.Escrever("TESTE update: state " + Atualizacao.Estado));
+            var fim = new Timer(); fim.Interval = 20000; fim.Tick += (a, b) => Application.Exit(); fim.Start(); return;
         }
         if (Environment.GetCommandLineArgs()[1] == "--teste-desvio")
         {

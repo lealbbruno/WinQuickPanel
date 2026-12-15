@@ -1,6 +1,6 @@
 ﻿; Creates app-Setup.exe in the dist folder. Build the program first with build.ps1.
 #define App "WinQuickPanel"
-#define Version "1.0.7"
+#define Version "1.0.8"
 ; ISCC /DPreview creates a version that only shows the screens: it installs, closes and changes nothing
 
 [Setup]
@@ -80,6 +80,8 @@ Name: "{autodesktop}\{#App}"; Filename: "{app}\{#App}.exe"; Parameters: "--open"
 Filename: "{cmd}"; Parameters: "/c exit"; Description: "{cm:LaunchProgram,{#App}}"; Flags: nowait postinstall skipifsilent runhidden
 #else
 Filename: "{app}\{#App}.exe"; Parameters: "--open"; Description: "{cm:LaunchProgram,{#App}}"; Flags: nowait postinstall skipifsilent
+; an update started by the Update button runs silently: the program opens again by itself, with the panel showing
+Filename: "{app}\{#App}.exe"; Parameters: "--open"; Flags: nowait; Check: WizardSilent
 #endif
 
 [Code]
