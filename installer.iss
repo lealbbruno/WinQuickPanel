@@ -1,6 +1,6 @@
 ﻿; Creates app-Setup.exe in the dist folder. Build the program first with build.ps1.
 #define App "WinQuickPanel"
-#define Version "1.0.9"
+#define Version "1.0.10"
 ; ISCC /DPreview creates a version that only shows the screens: it installs, closes and changes nothing
 
 [Setup]

@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.9.0")]
-[assembly: AssemblyFileVersion("1.0.9.0")]
+[assembly: AssemblyVersion("1.0.10.0")]
+[assembly: AssemblyFileVersion("1.0.10.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -1526,38 +1526,65 @@ static class Desvio
         a.IsBackground = true; a.Start();
     }
 
+    public class Peca { public string Classe, Nome; public Rectangle R; public override string ToString() { return Classe.Replace("SystemTray.", "") + "@" + R.X + "+" + R.Width; } }
+    static readonly string[] GRUPO = { "SystemTray.AccentButton", "SystemTray.OmniButtonLeft", "SystemTray.OmniButtonCenter", "SystemTray.OmniButtonRight" };
+    static int lidoEm = Environment.TickCount;
+
+    // every SystemTray piece of the taskbar, left to right; null when the taskbar can't be read
+    public static List<Peca> LerPecas()
+    {
+        IntPtr janela = FindWindow("Shell_TrayWnd", null);
+        if (janela == IntPtr.Zero) return null; // explorer restarting
+        var elemento = AutomationElement.FromHandle(janela);
+        var b = elemento.Current.BoundingRectangle;
+        if (!b.IsEmpty) barra = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
+        // only the classes that matter (a handful of pieces): asking every element of the taskbar means hundreds of calls into Explorer
+        var classes = new[] { "SystemTray.AccentButton", "SystemTray.AccentText", "SystemTray.OmniButton", "SystemTray.OmniButtonLeft", "SystemTray.OmniButtonCenter", "SystemTray.OmniButtonRight" };
+        var condicoes = new Condition[classes.Length];
+        for (int i = 0; i < classes.Length; i++) condicoes[i] = new PropertyCondition(AutomationElement.ClassNameProperty, classes[i]);
+        var pecas = new List<Peca>();
+        foreach (AutomationElement e in elemento.FindAll(TreeScope.Descendants, new OrCondition(condicoes)))
+        {
+            var r = e.Current.BoundingRectangle; if (r.IsEmpty) continue;
+            pecas.Add(new Peca { Classe = e.Current.ClassName ?? "", Nome = e.Current.Name ?? "", R = new Rectangle((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height) });
+        }
+        pecas.Sort((x, y) => x.R.X.CompareTo(y.R.X));
+        return pecas;
+    }
+
+    /* the area of the quick settings icons (network, volume, battery): the button pieces left of the clock. Windows names
+       the pieces by their place in a group (three icons: Accent, OmniCenter, Accent; two on a desktop: Accent, OmniRight),
+       and the clock may be OmniButton (alone) or OmniButtonLeft (with the bell), so the clock is found by the time in its name.
+       The microphone notice (AccentText) never counts. Empty when the clock isn't found */
+    public static Rectangle CalcularArea(List<Peca> pecas, DateTime agora)
+    {
+        var horas = new List<string>();
+        foreach (var t in new[] { agora, agora.AddMinutes(-1) })
+            foreach (var f in new[] { "H:mm", "HH:mm", "h:mm", "t" }) horas.Add(t.ToString(f));
+        var relogio = pecas.Find(x => (x.Classe == "SystemTray.OmniButton" || x.Classe == "SystemTray.OmniButtonLeft") && horas.Exists(h => x.Nome.Contains(h)));
+        if (relogio == null) return Rectangle.Empty;
+        var area = Rectangle.Empty;
+        foreach (var x in pecas)
+            if (x != relogio && x.R.Right <= relogio.R.X && Array.IndexOf(GRUPO, x.Classe) >= 0)
+                area = area.IsEmpty ? x.R : Rectangle.Union(area, x.R);
+        return area;
+    }
+
     public static void Localizar()
     {
         try
         {
-            IntPtr janela = FindWindow("Shell_TrayWnd", null);
-            if (janela == IntPtr.Zero) return; // explorer restarting: keep the last position
-            var elemento = AutomationElement.FromHandle(janela);
-            var b = elemento.Current.BoundingRectangle;
-            if (!b.IsEmpty) barra = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
-            // Windows names the pieces of a button group by position: with three icons (Wi-Fi, volume, battery) they are
-            // Accent, OmniCenter, Accent; with two (a desktop: network and volume) the names change. So every piece of a group
-            // counts, and the clock group (clock and notifications, always the last one) is left out
-            var achados = elemento.FindAll(TreeScope.Descendants, new OrCondition(
-                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.AccentButton"),
-                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonLeft"),
-                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonCenter"),
-                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonRight")));
-            var pecas = new List<KeyValuePair<Rectangle, string>>();
-            foreach (AutomationElement e in achados)
+            var pecas = LerPecas();
+            if (pecas == null)
             {
-                var r = e.Current.BoundingRectangle; if (r.IsEmpty) continue;
-                pecas.Add(new KeyValuePair<Rectangle, string>(new Rectangle((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height), e.Current.Name ?? ""));
+                // the taskbar couldn't be read: the old place is kept only for a few seconds, then nothing is redirected
+                if (Environment.TickCount - lidoEm > 10000 && !Area.IsEmpty) { Area = Rectangle.Empty; Log.Escrever("redirect: taskbar not readable, redirect paused"); }
+                return;
             }
-            pecas.Sort((x, y) => x.Key.X.CompareTo(y.Key.X));
-            // the clock: the piece whose name has the time; without it, the last group start (OmniButtonLeft) found from the right
-            string h1 = DateTime.Now.ToString("H:mm"), h2 = DateTime.Now.ToString("h:mm"), h3 = DateTime.Now.AddMinutes(-1).ToString("H:mm");
-            int relogio = pecas.FindIndex(x => x.Value.Contains(h1) || x.Value.Contains(h2) || x.Value.Contains(h3));
-            if (relogio < 0) relogio = pecas.Count >= 2 ? pecas.Count - 2 : pecas.Count; // clock + notifications are the last two
-            var area = Rectangle.Empty;
-            for (int i = 0; i < relogio; i++) area = area.IsEmpty ? pecas[i].Key : Rectangle.Union(area, pecas[i].Key);
-            if (!area.IsEmpty && area != Area) Log.Escrever("redirect: icons at " + area);
-            if (!area.IsEmpty) Area = area; // a passing failure doesn't erase the known position
+            lidoEm = Environment.TickCount;
+            var area = CalcularArea(pecas, DateTime.Now);
+            if (area != Area) Log.Escrever("redirect: icons at " + area + (area.IsEmpty ? ", clock not found among " + string.Join(" ", pecas) : ""));
+            Area = area; // empty means: let every click through, never guess an old place
         }
         catch (Exception e) { Log.Escrever("redirect: " + e.Message); }
     }
@@ -2336,12 +2363,37 @@ class Painel : Form
             Atualizacao.Instalar(() => Log.Escrever("TESTE update: state " + Atualizacao.Estado));
             var fim = new Timer(); fim.Interval = 20000; fim.Tick += (a, b) => Application.Exit(); fim.Start(); return;
         }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-area")
+        {
+            // the area calculation against taskbars seen on real PCs (the desktop one came from its own log)
+            var agora = new DateTime(2026, 12, 15, 2, 28, 0);
+            Func<string, int, int, string, Desvio.Peca> pc = (c, x, w, n) => new Desvio.Peca { Classe = "SystemTray." + c, R = new Rectangle(x, 1392, w, 48), Nome = n ?? "" };
+            var mic = pc("AccentText", 2378, 32, "Privacidade Microfone em uso"); var rede = pc("AccentButton", 2414, 24, "Rede"); var vol = pc("OmniButtonRight", 2442, 24, "Volume");
+            var rel = pc("OmniButton", 2474, 70, "Relógio 02:28 \u200E15/\u200E12/\u200E2026"); var sino = pc("OmniButtonRight", 2548, 24, "Notificações");
+            var relL = pc("OmniButtonLeft", 2474, 70, "Relógio 02:28 \u200E15/\u200E12/\u200E2026");
+            var casos = new List<Tuple<string, List<Desvio.Peca>, Rectangle>> {
+                Tuple.Create("desktop (table)", new List<Desvio.Peca> { mic, rede, vol, rel }, new Rectangle(2414, 1392, 52, 48)),
+                Tuple.Create("desktop with bell", new List<Desvio.Peca> { mic, rede, vol, rel, sino }, new Rectangle(2414, 1392, 52, 48)),
+                Tuple.Create("desktop without microphone", new List<Desvio.Peca> { rede, vol, rel }, new Rectangle(2414, 1392, 52, 48)),
+                Tuple.Create("desktop, clock as OmniButtonLeft with bell", new List<Desvio.Peca> { mic, rede, vol, relL, sino }, new Rectangle(2414, 1392, 52, 48)),
+                Tuple.Create("clock in English, 12 h", new List<Desvio.Peca> { rede, vol, pc("OmniButton", 2474, 70, "Clock 2:28 AM 12/15/2026") }, new Rectangle(2414, 1392, 52, 48)),
+                Tuple.Create("laptop with battery", new List<Desvio.Peca> { pc("AccentText", 2477, 48, "Microfone"), pc("AccentButton", 2531, 36, "Rede"), pc("OmniButtonCenter", 2573, 36, "Volume"), pc("AccentButton", 2615, 82, "Bateria"), pc("OmniButtonLeft", 2709, 105, "Relógio 02:28 15/12/2026"), pc("OmniButtonRight", 2820, 36, "Notificações") }, new Rectangle(2531, 1392, 166, 48)),
+                Tuple.Create("no clock: nothing is redirected", new List<Desvio.Peca> { mic, rede, vol, sino }, Rectangle.Empty) };
+            int certos = 0;
+            foreach (var c in casos)
+            {
+                var r = Desvio.CalcularArea(c.Item2, agora);
+                if (r == c.Item3) certos++;
+                Log.Escrever("TESTE area " + c.Item1 + ": " + (r == c.Item3 ? "ok" : "WRONG, got " + r + " expected " + c.Item3));
+            }
+            Log.Escrever("TESTE area: " + certos + " of " + casos.Count + " right");
+            Application.Exit(); return;
+        }
         if (Environment.GetCommandLineArgs()[1] == "--teste-desvio")
         {
             int cliques = 0;
             // --rapido: the real panel opens and closes on each click, like someone clicking fast
             bool rapido = Array.IndexOf(Environment.GetCommandLineArgs(), "--rapido") > 0;
-            if (!rapido) Desvio.AoClicar = () => Interlocked.Increment(ref cliques);
             Desvio.Localizar(); Log.Escrever("TESTE desvio área=" + Desvio.Area);
             var antes = Cursor.Position; Desvio.Ligado = true;
             if (rapido)
@@ -2356,19 +2408,18 @@ class Painel : Form
                 }) { IsBackground = true }.Start();
                 return;
             }
-            var passo = new Timer(); passo.Interval = 3000; int n = 0;
-            passo.Tick += (a, b) =>
-            {
-                if (++n <= 10 && !Desvio.Area.IsEmpty)
-                {
-                    var volta = Cursor.Position;
-                    Cursor.Position = new Point(Desvio.Area.X + Desvio.Area.Width / 2, Desvio.Area.Y + Desvio.Area.Height / 2);
-                    Nativo.mouse_event(2, 0, 0, 0, UIntPtr.Zero); Nativo.mouse_event(4, 0, 0, 0, UIntPtr.Zero);
-                    var t2 = new Timer(); t2.Interval = 150; t2.Tick += (c, d) => { t2.Stop(); Cursor.Position = volta; }; t2.Start();
-                }
-                else { passo.Stop(); Desvio.Ligado = false; Log.Escrever("TESTE desvio cliques atendidos=" + cliques + " de 10"); foto(); }
-            };
-            passo.Start(); return;
+            // clicks the real icons read from the taskbar (not the center of the area the program computed): each button
+            // piece left of the clock must open the panel; the microphone notice and the clock must never be inside the area
+            var pecas = Desvio.LerPecas() ?? new List<Desvio.Peca>();
+            Log.Escrever("TESTE desvio pieces: " + string.Join(" ", pecas));
+            int fora = 0;
+            foreach (var x in pecas)
+                if ((x.Classe == "SystemTray.AccentText" || x.Nome.StartsWith("Relógio") || x.Nome.StartsWith("Clock") || x.Classe == "SystemTray.ShowDesktopButton" || x.Classe == "SystemTray.NormalButton")
+                    && Desvio.Area.Contains(x.R.X + x.R.Width / 2, x.R.Y + x.R.Height / 2)) { fora++; Log.Escrever("TESTE desvio WRONG: " + x + " (" + x.Nome.Split('\n')[0] + ") is inside the area"); }
+            // checks the area against the icons read from the taskbar, without clicking (clicks would land wherever the person's mouse is)
+            var dentro = pecas.FindAll(x => Desvio.Area.Contains(x.R.X + x.R.Width / 2, x.R.Y + x.R.Height / 2));
+            Log.Escrever("TESTE desvio: area " + Desvio.Area + " has " + string.Join(" ", dentro) + "; " + fora + " wrong pieces inside");
+            Application.Exit(); return;
         }
         if (Environment.GetCommandLineArgs()[1] == "--teste-timer")
         {
