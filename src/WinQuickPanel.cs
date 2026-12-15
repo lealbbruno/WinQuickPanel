@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyFileVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.7.0")]
+[assembly: AssemblyFileVersion("1.0.7.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -1440,11 +1440,14 @@ static class Desvio
     public static volatile bool Ligado;
     public static Rectangle Area;
     public static Action AoClicar;
+    public static int Engolidos; // clicks taken from the taskbar (tests)
     static Gancho gancho; static bool engolirSoltura;
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Ponto p);
     static volatile int ultimoEvento = Environment.TickCount, localizadoEm; static volatile bool reinstalar;
     static readonly AutoResetEvent localizarJa = new AutoResetEvent(false);
     static Rectangle barra; // taskbar bounds, to notice the mouse arriving there
+    static readonly System.Collections.Concurrent.ConcurrentQueue<string> notas = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    static void Anotar(string n) { if (notas.Count < 20) notas.Enqueue(n); localizarJa.Set(); }
 
     public static void Iniciar()
     {
@@ -1462,18 +1465,18 @@ static class Desvio
             };
             instalar();
             // Windows silently drops the hook when the system stalls (sleep, lock, heavy load): reinstall it
-            // right away when the mouse moves and the hook hears nothing, and every 10 s anyway
+            // right away when the mouse moves and the hook hears nothing, and every second anyway
             int ciclos = 0;
             var renovar = new Timer(); renovar.Interval = 500; renovar.Tick += (s, e) =>
             {
                 if (engolirSoltura) return;
                 if (reinstalar) { reinstalar = false; Log.Escrever("redirect: hook was dropped, reinstalled"); instalar(); ciclos = 0; }
-                else if (++ciclos >= 20) { instalar(); ciclos = 0; }
+                else if (++ciclos >= 2) { instalar(); ciclos = 0; } // every second: a hook Windows dropped while the mouse stood still comes back before the next click
             };
             renovar.Start();
             Application.Run();
         });
-        t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
+        t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Priority = ThreadPriority.Highest; t.Start();
         // the icons move around, so their position is checked periodically
         // and again as soon as the mouse reaches the taskbar, so the first click already finds them
         var a = new Thread(() =>
@@ -1482,6 +1485,7 @@ static class Desvio
             while (true)
             {
                 bool pedido = localizarJa.WaitOne(1000);
+                string nota; while (notas.TryDequeue(out nota)) Log.Escrever("redirect: " + nota);
                 if (!Ligado) continue;
                 Ponto agora; GetCursorPos(out agora);
                 if ((agora.x != antes.x || agora.y != antes.y) && Environment.TickCount - ultimoEvento > 1500) reinstalar = true;
@@ -1501,16 +1505,28 @@ static class Desvio
             var elemento = AutomationElement.FromHandle(janela);
             var b = elemento.Current.BoundingRectangle;
             if (!b.IsEmpty) barra = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
+            // Windows names the pieces of a button group by position: with three icons (Wi-Fi, volume, battery) they are
+            // Accent, OmniCenter, Accent; with two (a desktop: network and volume) the names change. So every piece of a group
+            // counts, and the clock group (clock and notifications, always the last one) is left out
             var achados = elemento.FindAll(TreeScope.Descendants, new OrCondition(
                 new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.AccentButton"),
-                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonCenter")));
-            var area = Rectangle.Empty;
+                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonLeft"),
+                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonCenter"),
+                new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonRight")));
+            var pecas = new List<KeyValuePair<Rectangle, string>>();
             foreach (AutomationElement e in achados)
             {
                 var r = e.Current.BoundingRectangle; if (r.IsEmpty) continue;
-                var q = new Rectangle((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height);
-                area = area.IsEmpty ? q : Rectangle.Union(area, q);
+                pecas.Add(new KeyValuePair<Rectangle, string>(new Rectangle((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height), e.Current.Name ?? ""));
             }
+            pecas.Sort((x, y) => x.Key.X.CompareTo(y.Key.X));
+            // the clock: the piece whose name has the time; without it, the last group start (OmniButtonLeft) found from the right
+            string h1 = DateTime.Now.ToString("H:mm"), h2 = DateTime.Now.ToString("h:mm"), h3 = DateTime.Now.AddMinutes(-1).ToString("H:mm");
+            int relogio = pecas.FindIndex(x => x.Value.Contains(h1) || x.Value.Contains(h2) || x.Value.Contains(h3));
+            if (relogio < 0) relogio = pecas.Count >= 2 ? pecas.Count - 2 : pecas.Count; // clock + notifications are the last two
+            var area = Rectangle.Empty;
+            for (int i = 0; i < relogio; i++) area = area.IsEmpty ? pecas[i].Key : Rectangle.Union(area, pecas[i].Key);
+            if (!area.IsEmpty && area != Area) Log.Escrever("redirect: icons at " + area);
             if (!area.IsEmpty) Area = area; // a passing failure doesn't erase the known position
         }
         catch (Exception e) { Log.Escrever("redirect: " + e.Message); }
@@ -1531,16 +1547,22 @@ static class Desvio
             if (m == 0x201 && Ligado)
             {
                 var d = (Mouse)Marshal.PtrToStructure(dados, typeof(Mouse));
+                // Windows lets a click through when the hook answers late: that is noted, to find out why on another PC
+                int atraso = Environment.TickCount - d.tempo;
+                if (atraso > 250 && barra.Contains(d.pt.x, d.pt.y)) Anotar("click on the taskbar reached the hook " + atraso + " ms late");
                 if (Area.Contains(d.pt.x, d.pt.y) && GetAsyncKeyState(0x10) >= 0 && GetAsyncKeyState(0x12) >= 0) // Shift or Alt lets the click through
                 {
                     var c = new StringBuilder(64); GetClassName(Nativo.GetAncestor(WindowFromPoint(d.pt), 2), c, 64);
                     if (c.ToString() == "Shell_TrayWnd") // only when the taskbar is really visible there
                     {
-                        engolirSoltura = true;
+                        engolirSoltura = true; Engolidos++;
                         if (AoClicar != null) AoClicar();
                         return new IntPtr(1);
                     }
+                    Anotar("click on the icons let through: the window there is " + c);
                 }
+                else if (!Area.IsEmpty && Rectangle.Inflate(Area, 60, 0).Contains(d.pt.x, d.pt.y) && barra.Contains(d.pt.x, d.pt.y))
+                    Anotar("click next to the icons let through: " + d.pt.x + "," + d.pt.y + " outside " + Area);
             }
         }
         return CallNextHookEx(IntPtr.Zero, codigo, msg, dados);
@@ -2281,9 +2303,23 @@ class Painel : Form
         if (Environment.GetCommandLineArgs()[1] == "--teste-desvio")
         {
             int cliques = 0;
-            Desvio.AoClicar = () => Interlocked.Increment(ref cliques);
+            // --rapido: the real panel opens and closes on each click, like someone clicking fast
+            bool rapido = Array.IndexOf(Environment.GetCommandLineArgs(), "--rapido") > 0;
+            if (!rapido) Desvio.AoClicar = () => Interlocked.Increment(ref cliques);
             Desvio.Localizar(); Log.Escrever("TESTE desvio área=" + Desvio.Area);
             var antes = Cursor.Position; Desvio.Ligado = true;
+            if (rapido)
+            {
+                // clicks from another thread, also while the panel is sliding, every 450 ms
+                new Thread(() =>
+                {
+                    Thread.Sleep(1500); var c = new Point(Desvio.Area.X + Desvio.Area.Width / 2, Desvio.Area.Y + Desvio.Area.Height / 2);
+                    for (int i = 0; i < 20; i++) { Cursor.Position = c; Nativo.mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); Nativo.mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(450); }
+                    Thread.Sleep(1500); Cursor.Position = antes;
+                    BeginInvoke((Action)(() => { Desvio.Ligado = false; Log.Escrever("TESTE desvio rápido: o painel pegou " + Desvio.Engolidos + " de 20 cliques"); if (Visible) Esconder(); Application.Exit(); }));
+                }) { IsBackground = true }.Start();
+                return;
+            }
             var passo = new Timer(); passo.Interval = 3000; int n = 0;
             passo.Tick += (a, b) =>
             {
@@ -2403,6 +2439,7 @@ static class Programa
             var abrir = new EventWaitHandle(false, EventResetMode.AutoReset, "WinQuickPanelAbrir");
             if (!primeiro) { abrir.Set(); return; }
             Nativo.SetProcessDPIAware();
+            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; // fewer long pauses, which could make the mouse hook late
             Application.EnableVisualStyles();
             string teste = args.Length > 1 && args[0].StartsWith("--teste") ? args[1] : null;
             var p = new Painel(teste) { AbrirAoIniciar = Array.IndexOf(args, "--open") >= 0 };
