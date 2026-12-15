@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.11.0")]
-[assembly: AssemblyFileVersion("1.0.11.0")]
+[assembly: AssemblyVersion("1.0.12.0")]
+[assembly: AssemblyFileVersion("1.0.12.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -551,14 +551,18 @@ static class Atualizacao
                     string antes = Estado; Procurar();
                     if (Estado == "nova") achou(); else Estado = antes; // only speaks up when there is something new
                 }
-                Thread.Sleep(3600000); // without internet, tries again in an hour
+                // "Update automatically": a new version is installed as soon as the panel is closed; the program comes back in the tray
+                try { if (Estado == "nova" && Sozinho != null && Sozinho()) { Log.Escrever("update: installing by itself"); Instalar(achou, false); } }
+                catch (Exception e) { Log.Escrever("update: " + e.Message); }
+                Thread.Sleep(600000); // every 10 minutes; without internet, the daily check simply tries again later
             }
         });
         t.IsBackground = true; t.Start();
     }
     /* the Update button: downloads the installer of the latest release and runs it without windows; the installer closes
        this program, replaces the files (shortcuts and icons included) and opens it again. Any failure falls back to the page */
-    public static void Instalar(Action mudou)
+    public static Func<bool> Sozinho; // may it update by itself right now (setting on, panel closed)
+    public static void Instalar(Action mudou, bool abrir = true)
     {
         if (Estado == "baixando") return;
         Estado = "baixando"; mudou();
@@ -574,9 +578,10 @@ static class Atualizacao
                 bool teste = Array.IndexOf(Environment.GetCommandLineArgs(), "--teste-atualizar") > 0; // checks the download, installs nothing
                 bool certo = new FileInfo(setup).Length > 500000 && Version.TryParse((info.FileVersion ?? "").Trim(), out v) && (new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0)) > Versao || teste);
                 if (!certo) throw new Exception("the download is not a newer installer (" + info.FileVersion + ")");
+                if (!abrir && (Sozinho == null || !Sozinho())) { Estado = "nova"; File.Delete(setup); Log.Escrever("update: panel opened or setting turned off, installing later"); mudou(); return; } // the panel opened during the download
                 if (teste) { Log.Escrever("TESTE update: downloaded " + info.FileVersion + ", " + new FileInfo(setup).Length + " bytes, would run it now"); File.Delete(setup); return; }
                 Log.Escrever("update: installing " + info.FileVersion);
-                using (var instalador = Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-") { UseShellExecute = false }))
+                using (var instalador = Process.Start(new ProcessStartInfo(setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /abrir=" + (abrir ? "--open" : "--bandeja")) { UseShellExecute = false }))
                 {
                     // a working installer closes this program; still here after it ends (or after 5 minutes) means it failed
                     bool acabou = instalador.WaitForExit(300000);
@@ -836,11 +841,11 @@ static class Listas
 
     // unpairs the device of this row: its classic and Low Energy entries share the address, while
     // another device with the same name (two identical headsets) has a different one and stays; "" on success
-    public static string RemoverBluetooth(string nome)
+    public static string RemoverBluetooth(string nome, string endereco)
     {
         bool achou = false, falhou = false;
-        var linha = Bluetooth().Find(x => (string)x["nome"] == nome);
-        string alvo = linha == null ? "" : ((string)linha["end"]).ToLowerInvariant();
+        // the address of the row the person confirmed; asking the list again could find another device that connected meanwhile
+        string alvo = (endereco ?? "").ToLowerInvariant();
         // without the address the device can't be told apart for sure: better not to remove anything than the wrong one
         if (alvo == "") return Idioma.T("Não deu para identificar ", "Couldn't identify ") + nome + Idioma.T(". Remova pelas Configurações do Windows", ". Remove it in Windows Settings");
         foreach (var sel in new[] { BluetoothDevice.GetDeviceSelectorFromPairingState(true), BluetoothLEDevice.GetDeviceSelectorFromPairingState(true) })
@@ -873,7 +878,7 @@ static class Listas
                 if (d.Name == "") continue;
                 object e; string end = d.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out e) ? Convert.ToString(e) : "";
                 if (!achados.ContainsKey(d.Name)) achados[d.Name] = new Dic { { "nome", d.Name }, { "ligado", ligado }, { "audio", i == 0 }, { "end", end } };
-                else if (ligado && !(bool)achados[d.Name]["ligado"]) { achados[d.Name]["ligado"] = true; if (end != "") achados[d.Name]["end"] = end; } // the row shows the connected one, so it acts on that one
+                else if (ligado && !(bool)achados[d.Name]["ligado"]) { achados[d.Name]["ligado"] = true; achados[d.Name]["end"] = end; } // the row shows the connected one, so it acts on that one (no address: unknown, and Remove refuses)
             }
         var pilhas = BateriaBluetooth.Ler();
         foreach (var x in achados)
@@ -1740,6 +1745,9 @@ class Painel : Form
         BackColor = Color.FromArgb(44, 44, 44);
         web.Dock = DockStyle.Fill; Controls.Add(web);
         CarregarConfig();
+        // the window and the page start with the theme background, so an opening before the page paints shows no other color
+        try { if (config.ContainsKey("fundo")) { BackColor = ColorTranslator.FromHtml((string)config["fundo"]); web.DefaultBackgroundColor = BackColor; } } catch { }
+        abrirAoLigar = !Ligada("minimizado"); // before anything writes the startup entry
         if (config.ContainsKey("samsung")) foreach (var p in D(config["samsung"])) samsung[p.Key] = Convert.ToBoolean(p.Value);
 
         var menu = new ContextMenuStrip();
@@ -1763,6 +1771,7 @@ class Painel : Form
         relogio.Interval = 2000; relogio.Tick += (s, e) => Vigiar();
         contagem.Interval = 1000; contagem.Tick += (s, e) => Contar();
         noiteEspera.Tick += (s, e) => AplicarNoite();
+        esperaAbrir.Tick += (s, e) => { if (indoAbrir) { Log.Escrever("open: the page didn't answer in 300 ms, showing anyway"); MostrarAgora(); } };
         medidor.Interval = 1000; medidor.Tick += (s, e) =>
         {
             if (!pronto || !Visible) return; // only measures while the panel is open
@@ -1800,6 +1809,8 @@ class Painel : Form
                     string desinstalado = Path.Combine(Log.Pasta, "uninstalled");
                     if (!config.ContainsKey("iniciou") || File.Exists(desinstalado)) { IniciarComWindows(true); config["iniciou"] = true; Salvar(); }
                     try { File.Delete(desinstalado); } catch { }
+                    // the copy running now is the one Windows starts: after an update to another folder, the new one takes over
+                    if (IniciaComWindows) IniciarComWindows(true);
                     // a shutdown timer that was counting when the program closed (an update, for example)
                     DateTime hora;
                     if (config.ContainsKey("desligar") && DateTime.TryParse(Convert.ToString(config["desligar"]), null, System.Globalization.DateTimeStyles.RoundtripKind, out hora) && hora > DateTime.Now.AddSeconds(5))
@@ -1812,8 +1823,9 @@ class Painel : Form
                     else if (b.Reason == SessionSwitchReason.SessionUnlock) bloqueado = false;
                 };
                 relogio.Start(); medidor.Start(); Vigiar();
+                Atualizacao.Sozinho = () => (bool)Invoke((Func<bool>)(() => Ligada("autoAtualizar") && !Visible && !ocupado));
                 if (teste == null) Atualizacao.Iniciar(() => BeginInvoke((Action)Enviar));
-                Desvio.AoClicar = () => BeginInvoke((Action)(() => { if (Visible) Esconder(); else { Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); } }));
+                Desvio.AoClicar = () => BeginInvoke((Action)(() => { if (Visible) Esconder(); else Mostrar(); }));
                 Desvio.Ligado = teste == null && ComDesvio;
                 Telas.Iniciar(() => BeginInvoke((Action)Enviar));
                 Desvio.Iniciar();
@@ -1827,7 +1839,7 @@ class Painel : Form
     public void AbrirPeloAtalho()
     {
         if (!pronto) { AbrirAoIniciar = true; if (!pronto) return; AbrirAoIniciar = false; } // still starting: opens as soon as the interface is ready
-        BeginInvoke((Action)(() => { if (Visible) return; Mostrar(); Nativo.PegarFoco(Handle); web.Focus(); }));
+        BeginInvoke((Action)(() => { if (Visible) return; Mostrar(); }));
     }
 
     int Escala(int px) { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return (int)(px * g.DpiX / 96f); }
@@ -1864,16 +1876,31 @@ class Painel : Form
     int ForaDaTela { get { return Screen.PrimaryScreen.Bounds.Bottom; } }
 
     int segundos;
+    // rounded corners from the start: set only when showing, the very first opening of the day showed square corners for a moment
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int redondo = 2; Nativo.DwmSetWindowAttribute(Handle, 33, ref redondo, 4); }
+
+    /* opening: the page first gets the fresh state, redraws and says its height; only then the window shows, already at its
+       final size. Showing first and redrawing after made the window jump on the first opening of the day (a song started, a
+       page left open, a new version) */
+    bool indoAbrir; readonly Timer esperaAbrir = new Timer();
     void Mostrar()
     {
         Telas.Ler();
         if (teste == null) Atualizacao.AoAbrir(() => BeginInvoke((Action)Enviar));
-        if (animando) return; animando = true;
+        if (animando || indoAbrir || Visible) return;
+        if (!pronto || teste != null) { MostrarAgora(); return; }
+        indoAbrir = true;
+        Enviar(); web.CoreWebView2.PostWebMessageAsJson("{\"abrir\":true}");
+        esperaAbrir.Interval = 300; esperaAbrir.Stop(); esperaAbrir.Start(); // the page answers in a few ms; if not, shows anyway
+    }
+    void MostrarAgora()
+    {
+        esperaAbrir.Stop(); indoAbrir = false;
+        if (animando || Visible) return; animando = true;
         Posicionar(); int fim = Top; Top = ForaDaTela;
-        if (pronto) web.CoreWebView2.PostWebMessageAsJson("{\"abrir\":true}");
-        Show(); int redondo = 2; Nativo.DwmSetWindowAttribute(Handle, 33, ref redondo, 4); Activate(); web.Focus();
+        Show(); Activate(); Nativo.PegarFoco(Handle); web.Focus();
         Deslizar(ForaDaTela, fim, 300, true);
-        TopMost = true; animando = false; Enviar(); LerMusica();
+        TopMost = true; animando = false; LerMusica();
     }
 
     void Esconder()
@@ -1942,12 +1969,12 @@ class Painel : Form
             try { Listas.ProcurarRedes(); Thread.Sleep(4000); Post(new Dic { { "lista", "wifi" }, { "itens", Listas.Wifi() } }); } catch { }
         });
     }
-    void RemoverBluetooth(string nome)
+    void RemoverBluetooth(string nome, string endereco)
     {
         System.Threading.Tasks.Task.Run(() =>
         {
             string erro = "";
-            try { erro = Listas.RemoverBluetooth(nome); }
+            try { erro = Listas.RemoverBluetooth(nome, endereco); }
             catch (Exception e) { Log.Escrever("bluetooth: " + e.Message); erro = e.Message; }
             Post(new Dic { { "lista", "bt" }, { "itens", Listas.Bluetooth() }, { "fim", true }, { "erro", erro }, { "nome", nome } });
         });
@@ -1986,11 +2013,14 @@ class Painel : Form
         });
     }
 
+    static bool abrirAoLigar; // "Start minimized" off: Windows starts the program with the panel open
     static void IniciarComWindows(bool sim)
     {
         using (var k = Registry.CurrentUser.CreateSubKey(RUN))
-            if (sim) k.SetValue("WinQuickPanel", "\"" + Application.ExecutablePath + "\""); else k.DeleteValue("WinQuickPanel", false);
+            if (sim) k.SetValue("WinQuickPanel", "\"" + Application.ExecutablePath + "\"" + (abrirAoLigar ? " --open" : "")); else k.DeleteValue("WinQuickPanel", false);
     }
+    static bool IniciaComWindows { get { using (var k = Registry.CurrentUser.OpenSubKey(RUN)) return k != null && k.GetValue("WinQuickPanel") != null; } }
+    bool Ligada(string chave) { return !config.ContainsKey(chave) || Convert.ToBoolean(config[chave]); } // settings that are on until turned off
 
     /* configuration: starts out equal to what the laptop already uses */
     static Dic Valores(bool tomada)
@@ -2164,7 +2194,7 @@ class Painel : Form
             { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "telas", Telas.Estado() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
             { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "novaVersao", Atualizacao.Nova }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
-            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
+            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "iniciarWindows", IniciaComWindows }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
 
@@ -2220,6 +2250,7 @@ class Painel : Form
             string a = (string)m["a"], v = m.ContainsKey("v") ? Convert.ToString(m["v"]) : "";
             if (a == "pronto") { pronto = true; Enviar(); if (teste != null) Testar(); else if (AbrirAoIniciar) { AbrirAoIniciar = false; AbrirPeloAtalho(); } }
             else if (a == "altura") MudarAltura(Escala(int.Parse(v)));
+            else if (a == "abrindo") { MudarAltura(Escala(int.Parse(v))); if (indoAbrir) MostrarAgora(); }
             else if (a == "brilho") Brilho.Mudar(int.Parse(v));
             else if (a == "tela") Telas.Mudar(v, (string)m["q"], Convert.ToInt32(m["n"]));
             else if (a == "telaselo") { config["telasElo"] = !(config.ContainsKey("telasElo") && Convert.ToBoolean(config["telasElo"])); Salvar(); Enviar(); }
@@ -2240,6 +2271,21 @@ class Painel : Form
                 Salvar(); if ((string)m["m"] == modo.ToString()) Aplicar(); Enviar();
             }
             else if (a == "tema" || a == "claro") { config[a] = v; Salvar(); Enviar(); }
+            else if (a == "fundo")
+            {
+                try { var c = ColorTranslator.FromHtml(v); BackColor = c; web.DefaultBackgroundColor = c; } catch { return; }
+                if (!config.ContainsKey("fundo") || (string)config["fundo"] != v) { config["fundo"] = v; if (teste == null) Salvar(); }
+            }
+            else if (a == "cfg")
+            {
+                if (v == "iniciar") IniciarComWindows(!IniciaComWindows);
+                else if (v == "minimizado" || v == "autoAtualizar")
+                {
+                    config[v] = !Ligada(v); Salvar();
+                    abrirAoLigar = !Ligada("minimizado"); if (IniciaComWindows) IniciarComWindows(true); // rewrites the startup entry with or without --open
+                }
+                Enviar();
+            }
             else if (!Samsung.Existe && (a == "modo" || a == "plano" || a == "modoac" || a == "modobat" || a == "samsung" || a == "hdr" || a == "ler")) return;
             else if (a == "modo") { int n = int.Parse(v); if (n != modo && indo < 0) { indo = n; NaSamsung(Idioma.T("Trocando o modo...", "Switching mode..."), () => Samsung.MudarModo(n)); } }
             else if (a == "plano" || a == "modoac" || a == "modobat") MudarPlano(a, v);
@@ -2256,7 +2302,7 @@ class Painel : Form
             else if (a == "conectarwifi") ConectarWifi(v, m.ContainsKey("senha") ? Convert.ToString(m["senha"]) : "", !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
             else if (a == "conectarbt") ConectarBluetooth(v, !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
             else if (a == "esquecerwifi") EsquecerWifi(v);
-            else if (a == "removerbt") RemoverBluetooth(v);
+            else if (a == "removerbt") RemoverBluetooth(v, m.ContainsKey("e") ? Convert.ToString(m["e"]) : "");
             else if (a == "noite") { noiteQuer = v == "1" ? true : v == "0" ? false : LuzNoturna.Ligada() != true; AplicarNoite(); }
             else if (a == "agenda")
             {

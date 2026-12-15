@@ -165,7 +165,7 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .sublinha span{width:118px;flex:none;font-size:12px;color:var(--fraco)}
 .sublinha::after{content:'';width:42px;flex:none}
 input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
-.midia{display:flex;justify-content:center;gap:40px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px}
+.midia{display:flex;justify-content:center;align-items:center;gap:40px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px;min-height:70px} /* same height with or without a song, so a song starting doesn't resize the window */
 .midia.com{justify-content:flex-start;align-items:center;gap:10px;position:relative;overflow:hidden}
 #andou{position:absolute;left:0;bottom:0;height:2px;background:var(--ac)}
 .faixa-nome .origem{font-size:11px;font-variant-numeric:tabular-nums}
@@ -231,6 +231,11 @@ input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
 .temas button i{width:100%;height:26px;border-radius:calc(var(--r) - 2px);border:1px solid #8883}
 .temas button.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
 .temas button:active{transform:scale(.97)}
+/* on the settings page the theme cards are almost square, and the light/dark choice is as wide as them */
+.temacfg{max-width:536px}
+.temacfg .temas{grid-template-columns:repeat(4,128px)}
+.temacfg .temas button{padding:8px;gap:8px}
+.temacfg .temas button i{height:84px}
 .t-neu .fcard,.t-neu .m4 button,.t-neu .temas button{box-shadow:4px 4px 9px #bcc3ce,-4px -4px 9px #fff}
 .t-neu.escuro .fcard,.t-neu.escuro .m4 button,.t-neu.escuro .temas button{box-shadow:4px 4px 9px #1d212a,-4px -4px 9px #39404e}
 .t-neu .fcard.sel,.t-neu .temas button.on{box-shadow:0 0 0 2px var(--ac)}
@@ -303,7 +308,7 @@ function bateria(n,carregando){
  const cor=carregando||n>40?'#5ccf7a':n>20?'#ffb347':'#ff6b6b';
  return `<svg class="bat" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="2" width="24" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".75"/><path d="M27 6v4c1.2-.3 2-1 2-2s-.8-1.7-2-2z" fill="currentColor" opacity=".75"/><rect x="3" y="4" width="${Math.max(1.5,20*n/100)}" height="8" rx="1.8" fill="${cor}"/>${carregando?'<path d="M15 1l-5.5 8h3.5l-2 6 6.5-8.5h-3.8z" fill="var(--txt)" stroke="var(--bg)" stroke-width="1" stroke-linejoin="round"/>':''}</svg>`;
 }
-let noiteQuero=null,noiteAte=0,senhaDe=null,E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,esquecendo=false,confirmar=null,falha='';
+let fundoVisto='',confirmarEnd='',noiteQuero=null,noiteAte=0,senhaDe=null,E=null,editando=null,pagina=null,itens=null,selecionado=null,ultimo='',alturaPrincipal=0,anterior='',rede=null,historico=[],fimTimer=0,pendentes=new Set(),conectando=null,esquecendo=false,confirmar=null,falha='';
 const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`); // network and device names come from outside
 const TITULOS={wifi:'Wi-Fi',bt:'Bluetooth'};
 const dividido=(k,icone)=>`<div class="tile"><div class="split ${E[k]?'on':''}"><button data-a="radio" data-v="${k}" title="${T('Ligar ou desligar','Turn on or off')}">${ic(icone)}</button><button data-a="pagina" data-v="${k}" title="${T('Ver a lista','See the list')}">${ic('E76C')}</button></div><span>${TITULOS[k]}</span></div>`;
@@ -418,6 +423,7 @@ function desenha(){
  if(!E)return;
  const c=E.config,claro=c.claro==='claro'||(c.claro==='auto'&&!E.escuro);
  document.body.className=c.tema+(claro?' claro':' escuro')+(E.ocupado?' ocupado':'');
+ const fundo=getComputedStyle(document.body).getPropertyValue('--bg').trim();if(fundo&&fundo!==fundoVisto){fundoVisto=fundo;enviar({a:'fundo',v:fundo})} // the window behind the page takes the same color
  if(editando===null||!(editando in c.modos))editando=String(Math.max(E.modo,0));
  if(pagina){desenhaLista();return}
  document.getElementById('painel').className='';
@@ -427,11 +433,9 @@ function desenha(){
  pintar(`<div>
   ${E.temSamsung&&E.temBateria?`<div class="bloco"><div class="plano"><span>${PLANO}<small>${E.plano?T('Cada fonte de energia tem o seu modo','Each power source has its own mode'):T('Um modo só, escolhido à mão','One mode, picked by hand')}</small></span>${chavePlano()}</div>
   ${E.plano?'':seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>${E.temSamsung?seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos'):''}`}
-  ${fontes()}
-  <div class="bloco tema"><div class="titulo">${T('Tema do painel','Panel theme')}</div><div class="temas">${TEMAS.map(([k,n,g])=>`<button class="${c.tema===k?'on':''}" data-a="tema" data-v="${k}"><i style="background:${g}"></i>${n}</button>`).join('')}</div>
-  ${seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro')}</div></div>${botoes}${folhaTimer()}`);
+  ${fontes()}</div>${botoes}${folhaTimer()}`);
  document.getElementById('creditos').innerHTML=`<span>WinQuickPanel ${E.versao} · ${T('por','by')} <button class="elo" data-a="projeto" title="${T('Abrir o projeto no GitHub','Open the project on GitHub')}">lealbbruno</button></span>`+(E.nova==='baixando'?`<span><i class="roda"></i>${T('Atualizando... o painel abre de novo sozinho','Updating... the panel opens again by itself')}</span>`:E.nova==='falhou'?`<button class="elo" data-a="novapagina">${T('Não deu para atualizar. Abrir a página de download',"Couldn't update. Open the download page")}</button>`:E.nova==='nova'?`<button class="nova" data-a="novaversao" title="${T('Baixa e instala a versão nova sozinho','Downloads and installs the new version by itself')}">${ic('E896')}${E.novaVersao?T('Atualizar para','Update to')+' '+esc(E.novaVersao):T('Atualizar','Update')}</button>`:E.nova==='procurando'?`<span>${T('Procurando...','Checking...')}</span>`:`<button class="elo" data-a="procurar">${E.nova==='atual'?T('Já é a versão mais nova','This is the latest version'):E.nova==='erro'?T('Não deu para verificar. Tentar de novo',"Couldn't check. Try again"):T('Procurar atualização','Check for updates')}</button>`);
- document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
+ document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><button class="ic" data-a="pagina" data-v="config" title="${T('Configurações','Settings')}" aria-label="${T('Configurações','Settings')}">${ic('E713')}</button><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
  mostrarRede();
  reservar();
  requestAnimationFrame(()=>{if(pagina)return;alturaPrincipal=document.getElementById('painel').offsetHeight;
@@ -530,6 +534,21 @@ const trafego=`<div class="trafego"><div><small>↓ Download</small><b id="baixa
 // sound outputs (speakers, headphones, monitor): the one in use is marked; a click switches Windows to it
 let saidas=[];
 const listaSaidas=()=>saidas.length?`<div class="saidas"><small>${T('Dispositivo de saída','Output device')}</small>${saidas.map(s=>`<button class="saida ${s.padrao?'on':''}" data-a="saida" data-v="${esc(s.id)}" aria-pressed="${s.padrao}"><span class="sicone">${ic(/fone|headphone|headset|fones/i.test(s.nome)?'E7F6':/hdmi|monitor|display|tv/i.test(s.nome)?'E7F4':'E7F5')}</span><div><small title="${esc(s.nome)}">${esc(s.nome)}</small><em>${s.padrao?T('Em uso','In use'):T('Usar esta saída','Use this output')}</em></div></button>`).join('')}</div>`:'';
+// settings: panel theme, start with Windows, start in the tray, updates
+function desenhaConfig(){
+ // at least as tall as the main panel, taller when its content needs it (a desktop without Samsung has a short main panel)
+ const p=document.getElementById('painel');p.classList.add('sub');p.style.height='';p.style.minHeight=alturaPrincipal?alturaPrincipal+'px':'';
+ const c=E.config,sim=k=>c[k]===undefined||!!c[k]; // both are on until turned off
+ const linha=(nome,nota,on,v)=>`<div class="plano"><span>${nome}<small>${nota}</small></span><button class="sw ${on?'on':''}" data-a="cfg" data-v="${v}" aria-label="${nome}"></button></div>`;
+ pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${T('Configurações','Settings')}</b></div>
+  <div class="bloco temacfg"><div class="titulo">${T('Tema do painel','Panel theme')}</div><div class="temas">${TEMAS.map(([k,n,g])=>`<button class="${c.tema===k?'on':''}" data-a="tema" data-v="${k}"><i style="background:${g}"></i>${n}</button>`).join('')}</div>
+  ${seg([['claro',T('Claro','Light')],['escuro',T('Escuro','Dark')],['auto',T('Automático','Automatic')]],c.claro,'claro')}</div>
+  <div class="bloco"><div class="titulo">${T('Geral','General')}</div>
+  ${linha(T('Iniciar com o Windows','Start with Windows'),T('O painel fica pronto na bandeja ao ligar o PC','The panel is ready in the tray when the PC starts'),E.iniciarWindows,'iniciar')}
+  ${linha(T('Iniciar minimizado','Start minimized'),sim('minimizado')?T('Ao ligar o PC, fica só o ícone na bandeja','When the PC starts, only the tray icon shows'):T('Ao ligar o PC, o painel abre','When the PC starts, the panel opens'),sim('minimizado'),'minimizado')}
+  ${linha(T('Atualizar sozinho','Update automatically'),T('Instala versões novas quando o painel está fechado','Installs new versions while the panel is closed'),sim('autoAtualizar'),'autoAtualizar')}</div>`);
+ requestAnimationFrame(()=>enviar({a:'altura',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)}));
+}
 function desenhaSom(){
  const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
  const faixa=(desenho,nome,vol,mudo,acao,id,barra,extra)=>`<div class="faixa ${mudo?'calado':''}"><button class="mudo" data-a="${acao}" data-v="${esc(id)}" title="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}: ${esc(nome)}">${desenho}${mudo?`<span class="x">${ic('E74F')}</span>`:''}</button><div><small>${esc(nome)}${extra||''}</small><div class="linha"><input type="range" min="0" max="100" value="${vol}" ${barra} aria-label="${esc(nome)}"><b>${vol}</b></div></div></div>`;
@@ -548,14 +567,15 @@ for(const n of['pointerup','pointercancel'])document.addEventListener(n,()=>{if(
 function desenhaLista(){
  if(pagina==='som'){desenhaSom();return}
  if(pagina==='plano'){desenhaPlano();return}
+ if(pagina==='config'){desenhaConfig();return}
  const p=document.getElementById('painel');p.classList.add('sub');p.style.height=alturaPrincipal?alturaPrincipal+'px':'';
  const corpo=!E[pagina]?`<div class="item">${TITULOS[pagina]} ${T('desligado','is off')}</div>`:itens===null?`<div class="item">${T('Procurando...','Searching...')}</div>`:itens.map(linhaItem).join('')||`<div class="item">${T('Nada encontrado','Nothing found')}</div>`;
  pintar(`<div class="cab"><button class="ic" data-a="voltar" title="${T('Voltar','Back')}">${ic('E72B')}</button><b>${TITULOS[pagina]}</b><button class="sw ${E[pagina]?'on':''}" data-a="radio" data-v="${pagina}" title="${T('Ligar ou desligar','Turn on or off')}"></button></div>
   ${falha?`<div class="falha">${esc(falha)}</div>`:''}${pagina==='wifi'&&E.wifi?trafego:''}<div class="itens">${corpo}</div><button class="link" data-a="abrir" data-v="ms-settings:${pagina==='wifi'?'network-wifi':'bluetooth'}">${T('Mais configurações de','More settings for')} ${TITULOS[pagina]}</button>`);
 }
 function animar(classe){const p=document.getElementById('painel');p.classList.remove('avanca','volta');void p.offsetWidth;p.classList.add(classe)}
-function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;confirmar=null;falha='';desenha();animar('avanca');if(k!=='plano')enviar({a:'lista',v:k})}
-function voltar(){pagina=null;const p=document.getElementById('painel');p.style.height='';anterior='';desenha();animar('volta')}
+function abrirLista(k){pagina=k;itens=null;selecionado=null;conectando=null;confirmar=null;falha='';desenha();animar('avanca');if(k!=='plano'&&k!=='config')enviar({a:'lista',v:k})}
+function voltar(){pagina=null;const p=document.getElementById('painel');p.style.height='';p.style.minHeight='';anterior='';desenha();animar('volta')}
 // right click: a menu like the Windows one
 const fecharMenu=()=>{const m=document.getElementById('menu');if(m)m.remove()};
 function paginaConfig(b){
@@ -600,8 +620,8 @@ document.addEventListener('click',e=>{
   conectando=v;esquecendo=false;confirmar=null;falha='';desenha();return;
  }
  if(a==='esquecer'){
-  if(confirmar!==v){confirmar=v;desenha();return}
-  enviar({a:pagina==='wifi'?'esquecerwifi':'removerbt',v});conectando=v;esquecendo=true;confirmar=null;falha='';desenha();return;
+  if(confirmar!==v){confirmar=v;confirmarEnd=((itens||[]).find(x=>x.nome===v)||{}).end||'';desenha();return} // keeps the address of the row the person chose
+  enviar({a:pagina==='wifi'?'esquecerwifi':'removerbt',v,e:confirmarEnd});conectando=v;esquecendo=true;confirmar=null;falha='';desenha();return;
  }
  if(a==='saida'){saidas.forEach(s=>s.padrao=s.id===v);desenha();enviar({a,v});return}
  if(a==='telaajuste'){telaAberta=telaAberta===v?null:v;desenha();return}
@@ -611,6 +631,7 @@ document.addEventListener('click',e=>{
  // changes color right away, without waiting for the answer
  if(a==='radio'){const alvo=b.closest('.split')||b;alvo.classList.toggle('on');sujo=true}
  if(a==='telaselo'){E.config.telasElo=!ligadas();baseTelas=null;sujo=true;desenha()}
+ if(a==='cfg'){b.classList.toggle('on');sujo=true}
  if(a==='escuro'||a==='noite'||a==='desvio'||a==='plano'){b.classList.toggle('on');sujo=true}
  enviar({a:b.dataset.a,v:b.dataset.v});
 });
@@ -643,7 +664,7 @@ if(host){host.addEventListener('message',e=>{
  const d=e.data;
  if(d.rede){rede=d.rede;historico.push([rede.d,rede.u]);if(historico.length>60)historico.shift();mostrarRede();return}
  if(d.pagina){pagina=d.pagina;anterior='';desenha();return}
- if(d.abrir){fecharMenu();if(pagina)voltar();const c=document.body.classList;c.remove('entrando');void document.body.offsetWidth;c.add('entrando');return}
+ if(d.abrir){fecharMenu();if(pagina){pagina=null;const p=document.getElementById('painel');p.style.height='';p.style.minHeight='';anterior=''}desenha();requestAnimationFrame(()=>enviar({a:'abrindo',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)}));return} // redraws and says its height before the window shows
  if('musica' in d){
   const igual=m=>m&&JSON.stringify([m.titulo,m.artista,m.capa,m.fonte,m.tocando]),mudou=igual(M)!==igual(d.musica);
   M=d.musica;if(mudou&&!pagina)desenha();mostrarTempo();return;
