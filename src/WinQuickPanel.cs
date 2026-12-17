@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.13.0")]
-[assembly: AssemblyFileVersion("1.0.13.0")]
+[assembly: AssemblyVersion("1.0.18.0")]
+[assembly: AssemblyFileVersion("1.0.18.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -880,11 +880,14 @@ static class Listas
                 if (!achados.ContainsKey(d.Name)) achados[d.Name] = new Dic { { "nome", d.Name }, { "ligado", ligado }, { "audio", i == 0 }, { "end", end } };
                 else if (ligado && !(bool)achados[d.Name]["ligado"]) { achados[d.Name]["ligado"] = true; achados[d.Name]["end"] = end; } // the row shows the connected one, so it acts on that one (no address: unknown, and Remove refuses)
             }
-        var pilhas = BateriaBluetooth.Ler();
+        var dados = DadosBluetooth.Ler();
         foreach (var x in achados)
         {
-            object[] p;
-            if (pilhas.TryGetValue(x.Key, out p)) { x.Value["bateria"] = p[0]; x.Value["lida"] = p[1]; }
+            DadosBluetooth.Dispositivo d;
+            if (!dados.TryGetValue(x.Key, out d)) continue;
+            if (d.Bateria.HasValue) x.Value["bateria"] = d.Bateria.Value;
+            var vistoEm = d.VistoEm;
+            if (vistoEm.HasValue) x.Value["vistoEm"] = vistoEm.Value.ToString("o");
         }
         var lista = new List<Dic>(achados.Values);
         lista.Sort((a, b) => (bool)a["ligado"] != (bool)b["ligado"] ? ((bool)a["ligado"] ? -1 : 1) : string.Compare((string)a["nome"], (string)b["nome"]));
@@ -1462,44 +1465,76 @@ static class Samsung
     }
 }
 
-/* Bluetooth device battery: the same figure shown in Windows Settings */
-static class BateriaBluetooth
+/* Bluetooth device battery and last connection from Windows device properties */
+static class DadosBluetooth
 {
+    public sealed class Dispositivo
+    {
+        public int? Bateria;
+        public DateTime? BateriaLida, UltimaConexao;
+        public DateTime? VistoEm
+        {
+            get { return !UltimaConexao.HasValue || BateriaLida > UltimaConexao ? BateriaLida : UltimaConexao; }
+        }
+    }
     [StructLayout(LayoutKind.Sequential)] struct Info { public int tamanho; public Guid classe; public int inst; public IntPtr r; }
     [StructLayout(LayoutKind.Sequential)] struct ChaveProp { public Guid conjunto; public int id; }
+    static readonly Guid PropriedadesBateria = new Guid("104EA319-6EE2-4701-BD47-8DDBF425BBE5");
+    static readonly ChaveProp Nivel = new ChaveProp { conjunto = PropriedadesBateria, id = 2 };
+    static readonly ChaveProp LeituraBateria = new ChaveProp { conjunto = PropriedadesBateria, id = 7 };
+    static readonly ChaveProp UltimaConexao = new ChaveProp { conjunto = new Guid("2BD67D8B-8BEB-48D5-87E0-6CDA3428040A"), id = 11 };
+    const int TipoByte = 3, TipoFileTime = 16;
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevs(IntPtr classe, string enumerador, IntPtr janela, int flags);
     [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInfo(IntPtr lista, int i, ref Info d);
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceRegistryProperty(IntPtr lista, ref Info d, int prop, out int tipo, byte[] buf, int tam, out int preciso);
     [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDevicePropertyW")] static extern bool SetupDiGetDeviceProperty(IntPtr lista, ref Info d, ref ChaveProp k, out int tipo, byte[] buf, int tam, out int preciso, int flags);
     [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr lista);
 
-    static byte[] Prop(IntPtr lista, ref Info d, int id)
+    static byte[] Prop(IntPtr lista, ref Info d, ChaveProp chave, int tipoEsperado, int tamanho)
     {
-        var k = new ChaveProp { conjunto = new Guid("104EA319-6EE2-4701-BD47-8DDBF425BBE5"), id = id };
-        var b = new byte[16]; int tipo, n;
-        return SetupDiGetDeviceProperty(lista, ref d, ref k, out tipo, b, b.Length, out n, 0) ? b : null;
+        var b = new byte[tamanho]; int tipo, n;
+        return SetupDiGetDeviceProperty(lista, ref d, ref chave, out tipo, b, b.Length, out n, 0) && tipo == tipoEsperado && n == tamanho ? b : null;
     }
 
-    // device name -> [percentage, when it was read]
-    public static Dictionary<string, object[]> Ler()
+    static DateTime? LerHora(IntPtr lista, ref Info d, ChaveProp chave, long agora)
     {
-        var r = new Dictionary<string, object[]>();
+        var data = Prop(lista, ref d, chave, TipoFileTime, sizeof(long));
+        if (data == null) return null;
+        long instante = BitConverter.ToInt64(data, 0);
+        return instante > 0 && instante <= agora ? DateTime.FromFileTimeUtc(instante) : (DateTime?)null;
+    }
+
+    public static Dictionary<string, Dispositivo> Ler()
+    {
+        var r = new Dictionary<string, Dispositivo>();
+        long agora = DateTime.UtcNow.ToFileTimeUtc();
         foreach (var enumerador in new[] { "BTHENUM", "BTHLE" })
         {
             IntPtr lista = SetupDiGetClassDevs(IntPtr.Zero, enumerador, IntPtr.Zero, 4);
             if (lista == new IntPtr(-1)) continue;
-            var d = new Info(); d.tamanho = Marshal.SizeOf(typeof(Info));
-            for (int i = 0; SetupDiEnumDeviceInfo(lista, i, ref d); i++)
+            try
             {
-                var nivel = Prop(lista, ref d, 2); if (nivel == null || nivel[0] > 100) continue;
-                var nome = new byte[512]; int tipo, n;
-                if (!SetupDiGetDeviceRegistryProperty(lista, ref d, 12, out tipo, nome, nome.Length, out n)) continue;
-                string s = Encoding.Unicode.GetString(nome, 0, Math.Max(0, n - 2)).TrimEnd('\0').Replace(" Hands-Free AG", "");
-                var data = Prop(lista, ref d, 7); string quando = "";
-                if (data != null) { long f = BitConverter.ToInt64(data, 0); if (f > 0) quando = DateTime.FromFileTime(f).ToString("dd/MM HH:mm"); }
-                r[s] = new object[] { (int)nivel[0], quando };
+                var d = new Info(); d.tamanho = Marshal.SizeOf(typeof(Info));
+                for (int i = 0; SetupDiEnumDeviceInfo(lista, i, ref d); i++)
+                {
+                    var nivel = Prop(lista, ref d, Nivel, TipoByte, sizeof(byte));
+                    bool temBateria = nivel != null && nivel[0] <= 100;
+                    var conexao = LerHora(lista, ref d, UltimaConexao, agora);
+                    if (!temBateria && !conexao.HasValue) continue;
+                    var nome = new byte[512]; int tipo, n;
+                    if (!SetupDiGetDeviceRegistryProperty(lista, ref d, 12, out tipo, nome, nome.Length, out n)) continue;
+                    string s = Encoding.Unicode.GetString(nome, 0, Math.Max(0, n - 2)).TrimEnd('\0').Replace(" Hands-Free AG", "");
+                    Dispositivo atual;
+                    if (!r.TryGetValue(s, out atual)) r[s] = atual = new Dispositivo();
+                    if (conexao.HasValue && (!atual.UltimaConexao.HasValue || conexao > atual.UltimaConexao)) atual.UltimaConexao = conexao;
+                    if (temBateria)
+                    {
+                        atual.Bateria = nivel[0];
+                        atual.BateriaLida = LerHora(lista, ref d, LeituraBateria, agora);
+                    }
+                }
             }
-            SetupDiDestroyDeviceInfoList(lista);
+            finally { SetupDiDestroyDeviceInfoList(lista); }
         }
         return r;
     }

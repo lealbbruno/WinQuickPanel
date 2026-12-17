@@ -7,11 +7,12 @@
 html,body{overflow:hidden;user-select:none}
 body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
  --bg:#2c2c2c;--card:#383838;--borda:#454545;--txt:#fff;--fraco:#bdbdbd;--ac:#4cc2ff;--act:#000;--r:6px;
+ --conectado:#6ccb5f;--bt-pareado:#a6a6a6;
  background:var(--bg);color:var(--txt);padding:16px;min-height:100vh}
+body.claro{--conectado:#0f7b0f;--bt-pareado:#6b6b6b}
 body.win.claro{--bg:#f3f3f3;--card:#fdfdfd;--borda:#e0e0e0;--txt:#1a1a1a;--fraco:#5c5c5c;--ac:#0067c0;--act:#fff}
 body.t-mac{--bg:#d9b8d0;--card:#ffffff80;--borda:#ffffff90;--txt:#141418;--fraco:#2f2f37;--ac:#007aff;--act:#fff;--r:12px;background:linear-gradient(135deg,#ffc0b5,#c3b0dc 50%,#a8cbfa)}
 body.t-mac.escuro{--bg:#2a2342;--card:#ffffff1f;--borda:#ffffff2e;--txt:#fff;--fraco:#cfc9de;--ac:#4aa3ff;--act:#06121f;background:linear-gradient(135deg,#5a2f45,#3a2f63 50%,#1f3d6b)}
-.t-mac.escuro option{background:#2f2848}
 body.t-neu{--bg:#e4e9f0;--card:#e4e9f0;--borda:#e4e9f0;--txt:#3a4358;--fraco:#5f687c;--ac:#6c5ce7;--act:#fff;--r:14px}
 .t-neu .tile:not(.on)>i,.t-neu .midia,.t-neu select,.t-neu .seg{box-shadow:4px 4px 9px #bcc3ce,-4px -4px 9px #fff}
 body.t-neu.escuro{--bg:#2b303b;--card:#2b303b;--borda:#2b303b;--txt:#e6e9f0;--fraco:#a9b1c2;--ac:#9a8fff;--act:#14102e}
@@ -53,7 +54,7 @@ button,select{font:inherit;color:inherit;cursor:pointer}
 @keyframes daDireita{from{opacity:0;transform:translateX(60px)}to{opacity:1;transform:none}}
 @keyframes daEsquerda{from{opacity:0;transform:translateX(-60px)}to{opacity:1;transform:none}}
 #painel.avanca{animation:daDireita .22s cubic-bezier(.1,.9,.2,1)}
-#painel.volta{animation:daEsquerda .22s cubic-bezier(.1,.9,.2,1)}
+#painel.volta>.coluna{animation:daEsquerda .22s cubic-bezier(.1,.9,.2,1)}
 #painel.sub{display:flex;flex-direction:column;gap:8px}
 .cab{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--borda)}
 .cab b{flex:1;font-size:15px}
@@ -65,11 +66,24 @@ button,select{font:inherit;color:inherit;cursor:pointer}
 .item{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:var(--r);background:none;border:0;text-align:left;width:100%;flex:none}
 .item>span:not(.energia){flex:1}
 .item small{display:block;color:var(--fraco)}
+.estado-bt{width:8px;height:8px;flex:none;border-radius:50%;background:var(--bt-pareado)}
+.estado-bt.on{background:var(--conectado)}
 .caixa{display:flex;align-items:center;gap:8px;border-radius:var(--r);flex:none;border:1px solid transparent}
 .caixa .item{flex:1;min-width:0}
 button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, only with the keyboard */
 .caixa .item>span:not(.energia){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .caixa.sel{background:var(--card);border-color:var(--borda);padding-right:10px}
+.caixa.conectada{
+ position:relative;
+ background:color-mix(in srgb,var(--conectado) 8%,transparent);
+ box-shadow:inset 0 -1px color-mix(in srgb,var(--conectado) 34%,transparent);
+}
+.caixa.conectada.sel{background:color-mix(in srgb,var(--conectado) 8%,var(--card))}
+.caixa.conectada::after{
+ content:"";position:absolute;inset:auto 13% -1px;height:2px;border-radius:5px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,var(--conectado),transparent);
+ box-shadow:0 1px 9px color-mix(in srgb,var(--conectado) 48%,transparent);
+}
 .caixa .acao{margin:0;align-self:center;padding:6px 22px;white-space:nowrap;animation:entra .16s ease-out}
 .caixa .acao.leve{background:var(--bg);color:var(--txt);border:1px solid var(--borda);padding:5px 16px}
 .caixa #senha{margin:0;width:180px;padding:6px 10px;background:var(--bg);animation:entra .16s ease-out}
@@ -253,8 +267,9 @@ table{width:100%;border-collapse:collapse}
 td,th{padding:4px 0;text-align:right;font-weight:400}
 td:first-child,th:first-child{text-align:left}
 th{color:var(--fraco);font-size:12px}
-select{background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:5px 6px}
-option{background:#fff;color:#000}
+select{color-scheme:dark;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:5px 6px}
+.claro select{color-scheme:light}
+option{background:var(--bg);color:var(--txt)}
 .rodape{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--borda);margin-top:12px;padding-top:8px;color:var(--fraco);gap:10px}
 .t-mac .rodape{border-color:#fff9}
 .t-mac.escuro .rodape{border-color:#fff3}
@@ -286,6 +301,7 @@ option{background:#fff;color:#000}
 @keyframes brilhoNova{60%,100%{left:120%}}
 @media(prefers-reduced-motion:reduce){.nova::after{animation:none;display:none}}
 .rodape .ic{display:grid;place-items:center;height:24px}
+.rodape .ic[aria-pressed=true]{background:var(--card);border-radius:var(--r);color:var(--txt)}
 .pct{width:36px;text-align:right}
 .velha{opacity:.45}
 </style>
@@ -425,17 +441,20 @@ function desenha(){
  document.body.className=c.tema+(claro?' claro':' escuro')+(E.ocupado?' ocupado':'');
  const fundo=getComputedStyle(document.body).getPropertyValue('--bg').trim();if(fundo&&fundo!==fundoVisto){fundoVisto=fundo;enviar({a:'fundo',v:fundo})} // the window behind the page takes the same color
  if(editando===null||!(editando in c.modos))editando=String(Math.max(E.modo,0));
- if(pagina){desenhaLista();return}
+ if(pagina){
+  document.querySelector('#rodape [data-v="config"]')?.setAttribute('aria-pressed',pagina==='config');
+  desenhaLista();return;
+ }
  document.getElementById('painel').className='';
- const botoes=`<div>
+ const botoes=`<div class="coluna">
   ${midia()}
   ${tiles()}${telas()}${slider('vol','E767','Volume')}</div>`;
- pintar(`<div>
+ pintar(`<div class="coluna">
   ${E.temSamsung&&E.temBateria?`<div class="bloco"><div class="plano"><span>${PLANO}<small>${E.plano?T('Cada fonte de energia tem o seu modo','Each power source has its own mode'):T('Um modo só, escolhido à mão','One mode, picked by hand')}</small></span>${chavePlano()}</div>
   ${E.plano?'':seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>${E.temSamsung?seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos'):''}`}
   ${fontes()}</div>${botoes}${folhaTimer()}`);
  document.getElementById('creditos').innerHTML=`<span>WinQuickPanel ${E.versao} · ${T('por','by')} <button class="elo" data-a="projeto" title="${T('Abrir o projeto no GitHub','Open the project on GitHub')}">lealbbruno</button></span>`+(E.nova==='baixando'?`<span><i class="roda"></i>${T('Atualizando... o painel abre de novo sozinho','Updating... the panel opens again by itself')}</span>`:E.nova==='falhou'?`<button class="elo" data-a="novapagina">${T('Não deu para atualizar. Abrir a página de download',"Couldn't update. Open the download page")}</button>`:E.nova==='nova'?`<button class="nova" data-a="novaversao" title="${T('Baixa e instala a versão nova sozinho','Downloads and installs the new version by itself')}">${ic('E896')}${E.novaVersao?T('Atualizar para','Update to')+' '+esc(E.novaVersao):T('Atualizar','Update')}</button>`:E.nova==='procurando'?`<span>${T('Procurando...','Checking...')}</span>`:`<button class="elo" data-a="procurar">${E.nova==='atual'?T('Já é a versão mais nova','This is the latest version'):E.nova==='erro'?T('Não deu para verificar. Tentar de novo',"Couldn't check. Try again"):T('Procurar atualização','Check for updates')}</button>`);
- document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><button class="ic" data-a="pagina" data-v="config" title="${T('Configurações','Settings')}" aria-label="${T('Configurações','Settings')}">${ic('E713')}</button><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
+ document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><button class="ic" data-a="pagina" data-v="config" aria-pressed="false" title="${T('Configurações','Settings')}" aria-label="${T('Configurações','Settings')}">${ic('E713')}</button><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
  mostrarRede();
  reservar();
  requestAnimationFrame(()=>{if(pagina)return;alturaPrincipal=document.getElementById('painel').offsetHeight;
@@ -499,12 +518,23 @@ function morph(a,b){
 // Night light: each click sends the wanted state, and the panel shows it for 2.5 s even if an older answer arrives meanwhile
 function noite(){return noiteQuero!==null&&Date.now()<noiteAte?noiteQuero:E.noite}
 function querNoite(on){noiteQuero=on;noiteAte=Date.now()+2500;enviar({a:'noite',v:on?'1':'0'});desenha();setTimeout(desenha,2600)}
+const relativo=new Intl.RelativeTimeFormat(T('pt-BR','en'));
+function tempoDecorrido(data){
+ const minutos=Math.floor((Date.now()-Date.parse(data))/60000);
+ if(!Number.isFinite(minutos)||minutos<0)return '';
+ if(minutos===0)return T('agora há pouco','just now');
+ if(minutos<60)return relativo.format(-minutos,'minute');
+ if(minutos<2880)return relativo.format(-Math.floor(minutos/60),'hour');
+ return relativo.format(-Math.floor(minutos/1440),'day');
+}
 function linhaItem(i){
  const wifi=pagina==='wifi',sel=selecionado===i.nome,indo=conectando===i.nome;
  let estado=indo&&esquecendo?(wifi?T('Esquecendo...','Forgetting...'):T('Removendo...','Removing...')):indo?(i.ligado?T('Desconectando...','Disconnecting...'):T('Conectando...','Connecting...')):i.ligado?T('Conectado','Connected'):wifi?(i.salva?T('Salva','Saved'):i.aberta?T('Aberta','Open'):T('Protegida','Secured'))+` · ${T('sinal','signal')} ${i.sinal}%`:T('Emparelhado','Paired');
+ const quando=!wifi&&!i.ligado&&!indo?tempoDecorrido(i.vistoEm):'';
+ if(quando)estado+=` · ${quando}`;
  let pilha='';
  if(i.bateria!==undefined){
-  estado+=i.ligado?` · ${T('bateria','battery')} ${i.bateria}%`:` · ${T('tinha','had')} ${i.bateria}%${i.lida?T(' em ',' on ')+esc(i.lida):''}`;
+  if(i.ligado)estado+=` · ${T('bateria','battery')} ${i.bateria}%`;
   pilha=`<span class="energia ${i.ligado?'':'velha'}">${bateria(i.bateria)}<b class="pct">${i.bateria}%</b></span>`;
  }
  let extra='';
@@ -517,7 +547,8 @@ function linhaItem(i){
   const conectar=wifi||i.audio||i.ligado?`<button class="acao forte" data-a="${wifi?'conectarwifi':'conectarbt'}" data-v="${esc(i.nome)}" data-q="${i.ligado?0:1}">${i.ligado?T('Desconectar','Disconnect'):T('Conectar','Connect')}</button>`:'';
   extra=`${senha}${esquecer}${conectar}`;
  }
- return `<div class="caixa ${sel?'sel':''}"><button class="item" data-a="sel" data-v="${esc(i.nome)}">${ic(wifi?'E701':i.audio?'E7F6':'E962')}<span>${esc(i.nome)}<small>${estado}</small></span>${pilha}</button>${extra}</div>`;
+ const ponto=wifi?'':`<i class="estado-bt ${i.ligado?'on':''}" aria-hidden="true"></i>`;
+ return `<div class="caixa${sel?' sel':''}${i.ligado?' conectada':''}"><button class="item" data-a="sel" data-v="${esc(i.nome)}">${ponto}${ic(wifi?'E701':i.audio?'E7F6':'E962')}<span>${esc(i.nome)}<small>${estado}</small></span>${pilha}</button>${extra}</div>`;
 }
 const taxa=b=>b>=1e6?(b/1e6).toFixed(1).replace('.',T(',','.'))+' Mbps':Math.round(b/1e3)+' kbps';
 const volume=b=>b>=1073741824?(b/1073741824).toFixed(1).replace('.',T(',','.'))+' GB':Math.round(b/1048576)+' MB';
@@ -608,7 +639,13 @@ document.addEventListener('click',e=>{
  const a=b.dataset.a,v=b.dataset.v;
  if(a==='noite-on'||a==='noite-off'){querNoite(a==='noite-on');return}
  if(a==='noite'){querNoite(!noite());return}
- if(a==='pagina'){abrirLista(v);return}
+ if(a==='pagina'){
+  if(v==='config'&&pagina===v){
+   voltar();
+   document.querySelector('#rodape [data-v="config"]').focus({preventScroll:true});
+  }else abrirLista(v);
+  return;
+ }
  if(a==='timerabrir'){timerAberto=!timerAberto;desenha();if(timerAberto&&!fimTimer)setTimeout(()=>{const c=document.getElementById('min');if(c)c.focus({preventScroll:true})},350);return}
  if(a==='timer'||a==='timercancelar')timerAberto=false;
  if(a==='timerproprio'){const m=Math.round(+document.getElementById('min').value);if(m>=1&&m<=1440){timerAberto=false;enviar({a:'timer',v:String(m)});desenha()}else document.getElementById('min').focus();return}
