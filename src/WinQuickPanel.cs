@@ -612,6 +612,234 @@ static class Atualizacao
     }
 }
 
+/* how much of each AI plan was used (Claude, Codex, Gemini), read with the sign-in each tool already keeps on this PC.
+   Off until turned on in Settings. Tokens are only read: never renewed, saved or written to the log */
+static class ConsumoIA
+{
+    static readonly string Casa = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    static readonly string Arquivo = Path.Combine(Log.Pasta, "ai-usage.json"); // last reading, so the cards are there as soon as the panel opens
+    static readonly object trava = new object();
+    static List<Dic> contas; static int lendo; static DateTime leituraEm = DateTime.MinValue;
+    static bool existe; static DateTime existeEm = DateTime.MinValue;
+    static readonly Dictionary<string, string> erros = new Dictionary<string, string>();
+    static readonly bool Demo = Array.IndexOf(Environment.GetCommandLineArgs(), "--demo") > 0;
+
+    // is there any signed-in tool on this PC (decides whether the setting shows up)
+    public static bool Existe
+    {
+        get
+        {
+            if ((DateTime.UtcNow - existeEm).TotalMinutes > 5) { existeEm = DateTime.UtcNow; try { existe = PastasClaude().Count > 0 || ExeCodex() != null || File.Exists(ExeAgy); } catch { existe = false; } }
+            return existe || Demo;
+        }
+    }
+    public static List<Dic> Estado()
+    {
+        if (Demo) return Exemplo();
+        lock (trava)
+        {
+            if (contas == null)
+            {
+                contas = new List<Dic>();
+                try { if (File.Exists(Arquivo)) contas = new JavaScriptSerializer().Deserialize<List<Dic>>(File.ReadAllText(Arquivo)) ?? contas; } catch (Exception e) { Log.Escrever("AI usage: " + e.Message); }
+            }
+            return new List<Dic>(contas);
+        }
+    }
+    // reads everything in the background, at most once every 3 minutes
+    public static void Ler(Action mudou)
+    {
+        if (Demo || (DateTime.UtcNow - leituraEm).TotalMinutes < 3 || Interlocked.Exchange(ref lendo, 1) == 1) return;
+        leituraEm = DateTime.UtcNow;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var antes = Estado(); var fontes = new List<KeyValuePair<string, Func<Dic>>>();
+                var pastas = PastasClaude(); var vazias = new Dictionary<string, Dic>(); // a Claude account never read yet still gets its card
+                for (int i = 0; i < pastas.Count; i++)
+                {
+                    string pasta = pastas[i], nome = pastas.Count > 1 ? "Claude " + (char)('A' + i) : "Claude", app = AppDoClaude(pasta);
+                    fontes.Add(new KeyValuePair<string, Func<Dic>>("claude:" + Path.GetFileName(pasta), () => Conta("claude", nome, app, () => LerClaude(pasta))));
+                    vazias["claude:" + Path.GetFileName(pasta)] = new Dic { { "id", "claude" }, { "n", nome }, { "app", app }, { "h", null }, { "s", null }, { "lido", 0L }, { "chave", "claude:" + Path.GetFileName(pasta) } };
+                }
+                string codex = ExeCodex();
+                if (codex != null) fontes.Add(new KeyValuePair<string, Func<Dic>>("codex", () => Conta("codex", "Codex", codex.IndexOf("antigravity", StringComparison.OrdinalIgnoreCase) >= 0 ? "Antigravity" : codex.IndexOf(".vscode", StringComparison.OrdinalIgnoreCase) >= 0 ? "VS Code" : "", () => LerCodex(codex))));
+                if (File.Exists(ExeAgy)) fontes.Add(new KeyValuePair<string, Func<Dic>>("gemini", () => Conta("gemini", "Gemini", "Antigravity", LerGemini)));
+                var tarefas = new List<System.Threading.Tasks.Task<Dic>>();
+                foreach (var f in fontes)
+                {
+                    string chave = f.Key; var ler = f.Value;
+                    tarefas.Add(System.Threading.Tasks.Task.Run(() =>
+                    {
+                        string erro = ""; Dic d = null;
+                        try { d = ler(); d["chave"] = chave; } catch (Exception e) { erro = e.Message; }
+                        lock (erros) { string velho; erros.TryGetValue(chave, out velho); if ((velho ?? "") != erro) { erros[chave] = erro; Log.Escrever("AI usage, " + chave + ": " + (erro == "" ? "ok" : erro)); } }
+                        return d ?? antes.Find(x => x.ContainsKey("chave") && (string)x["chave"] == chave) ?? (vazias.ContainsKey(chave) ? vazias[chave] : null); // no answer: keeps the last reading, which shows its age
+                    }));
+                }
+                var novas = new List<Dic>(); foreach (var t in tarefas) if (t.Result != null) novas.Add(t.Result);
+                lock (trava) { contas = novas; Directory.CreateDirectory(Log.Pasta); File.WriteAllText(Arquivo, new JavaScriptSerializer().Serialize(novas)); }
+                mudou();
+            }
+            catch (Exception e) { Log.Escrever("AI usage: " + e.Message); }
+            finally { lendo = 0; }
+        });
+    }
+    static long Agora { get { return Ms(DateTime.UtcNow); } }
+    static long Ms(DateTime utc) { return (long)(utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; }
+    static Dic Conta(string id, string nome, string app, Func<Dic> ler)
+    {
+        var d = ler(); d["id"] = id; d["n"] = nome; d["app"] = app; d["lido"] = Agora;
+        return d;
+    }
+    // one limit: % used, when it starts over (ms, 0 = not started) and how many hours it lasts
+    static Dic Medida(double usado, long zera, double horas) { return new Dic { { "u", Math.Max(0, Math.Min(100, (int)Math.Round(usado))) }, { "z", zera }, { "j", horas } }; }
+    static Dic Sub(Dic d, string k) { object o; return d != null && d.TryGetValue(k, out o) ? o as Dic : null; }
+
+    /* Claude Code: ~/.claude and, for a second account, ~/.claude-something (CLAUDE_CONFIG_DIR) */
+    static Dic Login(string pasta)
+    {
+        string f = Path.Combine(pasta, ".credentials.json");
+        return File.Exists(f) ? Sub(new JavaScriptSerializer().Deserialize<Dic>(File.ReadAllText(f)), "claudeAiOauth") : null;
+    }
+    static List<string> PastasClaude()
+    {
+        var l = new List<string>(); var todas = new List<string> { Path.Combine(Casa, ".claude") };
+        var outras = Directory.GetDirectories(Casa, ".claude-*"); Array.Sort(outras, StringComparer.OrdinalIgnoreCase); todas.AddRange(outras);
+        foreach (var p in todas)
+            try
+            {
+                var o = Login(p); object fim;
+                if (o == null || !o.ContainsKey("accessToken")) continue;
+                if (o.TryGetValue("refreshTokenExpiresAt", out fim) && fim != null && Convert.ToInt64(fim) < Agora) continue; // a sign-in that is over
+                l.Add(p);
+            }
+            catch { }
+        return l;
+    }
+    // the editor whose settings point to this folder; the default folder belongs to VS Code when its extension is there
+    static string AppDoClaude(string pasta)
+    {
+        string nome = Path.GetFileName(pasta);
+        if (nome == ".claude")
+        {
+            string ext = Path.Combine(Casa, ".vscode", "extensions");
+            return Directory.Exists(ext) && Directory.GetDirectories(ext, "anthropic.claude-code-*").Length > 0 ? "VS Code" : "Claude Code";
+        }
+        string dados = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        foreach (var e in new[] { new[] { "Antigravity IDE", "Antigravity" }, new[] { "Antigravity", "Antigravity" }, new[] { "Code", "VS Code" }, new[] { "Cursor", "Cursor" } })
+            try { string f = Path.Combine(dados, e[0], "User", "settings.json"); if (File.Exists(f) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), System.Text.RegularExpressions.Regex.Escape(nome) + "[\"/\\\\]")) return e[1]; } catch { }
+        return nome.Substring(8); // ".claude-work" -> "work"
+    }
+    static Dic LerClaude(string pasta)
+    {
+        var o = Login(pasta);
+        // only Claude Code renews its sign-in: renewing it here could sign it out
+        if (Convert.ToInt64(o["expiresAt"]) < Agora) throw new Exception("sign-in waiting for Claude Code to renew it");
+        System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+        var w = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://api.anthropic.com/api/oauth/usage");
+        w.AllowAutoRedirect = false; w.UserAgent = "WinQuickPanel"; w.Timeout = 15000;
+        w.Headers["Authorization"] = "Bearer " + (string)o["accessToken"]; w.Headers["anthropic-beta"] = "oauth-2025-04-20";
+        Dic d;
+        using (var r = w.GetResponse()) using (var s = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dic>(s.ReadToEnd());
+        Func<string, double, Dic> medida = (k, horas) =>
+        {
+            var m = Sub(d, k); if (m == null || m["utilization"] == null) return null;
+            string z = m.ContainsKey("resets_at") ? Convert.ToString(m["resets_at"]) : "";
+            return Medida(Convert.ToDouble(m["utilization"]), z == "" ? 0 : Ms(DateTimeOffset.Parse(z, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime), horas);
+        };
+        return new Dic { { "h", medida("five_hour", 5) }, { "s", medida("seven_day", 168) } };
+    }
+
+    /* Codex: its own program answers (the one inside the editor extension, or the npm one) */
+    static string ExeCodex()
+    {
+        if (!File.Exists(Path.Combine(Casa, ".codex", "auth.json"))) return null;
+        string melhor = null; DateTime data = DateTime.MinValue;
+        foreach (var p in new[] { ".vscode", ".antigravity-ide", ".antigravity", ".cursor" })
+        {
+            string ext = Path.Combine(Casa, p, "extensions"); if (!Directory.Exists(ext)) continue;
+            foreach (var x in Directory.GetDirectories(ext, "openai.chatgpt-*"))
+            {
+                string f = Path.Combine(x, "bin", "windows-x86_64", "codex.exe");
+                if (File.Exists(f) && File.GetLastWriteTimeUtc(f) > data) { melhor = f; data = File.GetLastWriteTimeUtc(f); }
+            }
+            if (melhor != null) return melhor;
+        }
+        string npm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "node_modules", "@openai");
+        if (Directory.Exists(npm)) foreach (var f in Directory.GetFiles(npm, "codex.exe", SearchOption.AllDirectories)) return f;
+        return null;
+    }
+    static Dic LerCodex(string exe)
+    {
+        var i = new ProcessStartInfo(exe, "app-server") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Casa };
+        using (var p = Process.Start(i))
+        using (new System.Threading.Timer(x => { try { p.Kill(); } catch { } }, null, 25000, Timeout.Infinite))
+            try
+            {
+                Action<string> dizer = t => { var b = Encoding.UTF8.GetBytes(t + "\n"); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); };
+                dizer("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"WinQuickPanel\",\"version\":\"1\"}}}");
+                string linha; var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                while ((linha = p.StandardOutput.ReadLine()) != null)
+                {
+                    var o = json.Deserialize<Dic>(linha); object id;
+                    if (!o.TryGetValue("id", out id) || o.ContainsKey("method")) continue;
+                    if (Convert.ToString(id) == "1") { dizer("{\"method\":\"initialized\"}"); dizer("{\"id\":2,\"method\":\"account/rateLimits/read\"}"); continue; }
+                    if (Convert.ToString(id) != "2") continue;
+                    var lim = Sub(Sub(o, "result"), "rateLimits"); if (lim == null) throw new Exception("no limits in the answer");
+                    var d = new Dic { { "h", null }, { "s", null } };
+                    foreach (var k in new[] { "primary", "secondary" })
+                    {
+                        var m = Sub(lim, k); if (m == null) continue;
+                        double horas = m.ContainsKey("windowDurationMins") && m["windowDurationMins"] != null ? Convert.ToDouble(m["windowDurationMins"]) / 60 : k == "primary" ? 5 : 168;
+                        double usado = Convert.ToDouble(m["usedPercent"]); long zera = m.ContainsKey("resetsAt") && m["resetsAt"] != null ? Convert.ToInt64(m["resetsAt"]) * 1000 : 0;
+                        d[horas <= 24 ? "h" : "s"] = Medida(usado, usado <= 0 ? 0 : zera, horas); // with nothing used, the window hasn't started: its end just moves along
+                    }
+                    return d;
+                }
+                throw new Exception("no answer");
+            }
+            finally { try { if (!p.HasExited) p.Kill(); } catch { } }
+    }
+
+    /* Gemini: "agy usage", the Antigravity command line. It spends no tokens */
+    static readonly string ExeAgy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe");
+    static Dic LerGemini()
+    {
+        var i = new ProcessStartInfo(ExeAgy, "usage --json") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Casa };
+        using (var p = Process.Start(i))
+        using (new System.Threading.Timer(x => { try { p.Kill(); } catch { } }, null, 25000, Timeout.Infinite))
+        {
+            p.StandardInput.Close();
+            string t = p.StandardOutput.ReadToEnd().Trim(); if (!t.StartsWith("{")) throw new Exception("no answer (signed in?)");
+            var dados = Sub(Sub(new JavaScriptSerializer().Deserialize<Dic>(t), "command"), "data"); object grupos;
+            if (dados == null || !dados.TryGetValue("groups", out grupos)) throw new Exception("no limits in the answer");
+            var d = new Dic { { "h", null }, { "s", null } };
+            foreach (Dic g in (System.Collections.IEnumerable)grupos)
+                foreach (Dic b in (System.Collections.IEnumerable)g["buckets"])
+                {
+                    if (!Convert.ToString(b["id"]).StartsWith("gemini")) continue;
+                    bool semana = Convert.ToString(b["window"]) == "weekly"; object z;
+                    double usado = 100 - 100 * Convert.ToDouble(b["remaining_fraction"]);
+                    long zera = b.TryGetValue("reset_time", out z) && z != null && usado > 0 ? Ms(DateTimeOffset.Parse(Convert.ToString(z), System.Globalization.CultureInfo.InvariantCulture).UtcDateTime) : 0;
+                    d[semana ? "s" : "h"] = Medida(usado, zera, semana ? 168 : 5);
+                }
+            if (d["h"] == null && d["s"] == null) throw new Exception("no Gemini limit in the answer");
+            return d;
+        }
+    }
+    // --demo: made-up numbers for the pictures
+    static List<Dic> Exemplo()
+    {
+        long a = Agora; const long H = 3600000;
+        Func<string, string, string, Dic, Dic, Dic> c = (id, n, app, h, s) => new Dic { { "id", id }, { "n", n }, { "app", app }, { "h", h }, { "s", s }, { "lido", a } };
+        return new List<Dic> {
+            c("claude", "Claude A", "VS Code", Medida(38, a + 3 * H, 5), Medida(52, a + 60 * H, 168)), c("claude", "Claude B", "Antigravity", Medida(12, a + 2 * H, 5), Medida(71, a + 67 * H, 168)),
+            c("codex", "Codex", "VS Code", Medida(64, a + H, 5), Medida(30, a + 110 * H, 168)), c("gemini", "Gemini", "Antigravity", null, Medida(24, a + 120 * H, 168)) };
+    }
+}
+
 static class Log
 {
     public static string Pasta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinQuickPanel");
@@ -1811,7 +2039,7 @@ class Painel : Form
         {
             if (!pronto || !Visible) return; // only measures while the panel is open
             LerMusica();
-            if (++segundos % 5 == 0) Telas.Ler(); // a monitor's own buttons may have changed its brightness
+            if (++segundos % 5 == 0) { Telas.Ler(); LerIA(); } // a monitor's own buttons may have changed its brightness
             try { web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new Dic { { "rede", Rede.Medir() } })); }
             catch (Exception x) { Log.Escrever("network: " + x.Message); }
         };
@@ -1918,9 +2146,10 @@ class Painel : Form
        final size. Showing first and redrawing after made the window jump on the first opening of the day (a song started, a
        page left open, a new version) */
     bool indoAbrir; readonly Timer esperaAbrir = new Timer();
+    void LerIA() { if (LigadaIA) ConsumoIA.Ler(() => BeginInvoke((Action)Enviar)); }
     void Mostrar()
     {
-        Telas.Ler();
+        Telas.Ler(); LerIA();
         if (teste == null) Atualizacao.AoAbrir(() => BeginInvoke((Action)Enviar));
         if (animando || indoAbrir || Visible) return;
         if (!pronto || teste != null) { MostrarAgora(); return; }
@@ -2067,6 +2296,7 @@ class Painel : Form
     }
     static bool IniciaComWindows { get { using (var k = Registry.CurrentUser.OpenSubKey(RUN)) return k != null && k.GetValue("WinQuickPanel") != null; } }
     bool Ligada(string chave) { return !config.ContainsKey(chave) || Convert.ToBoolean(config[chave]); } // settings that are on until turned off
+    bool LigadaIA { get { return config.ContainsKey("ia") && Convert.ToBoolean(config["ia"]) && ConsumoIA.Existe || Array.IndexOf(Environment.GetCommandLineArgs(), "--demo") > 0; } } // off until turned on
 
     /* configuration: starts out equal to what the laptop already uses */
     static Dic Valores(bool tomada)
@@ -2240,7 +2470,8 @@ class Painel : Form
             { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "telas", Telas.Estado() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
             { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "novaVersao", Atualizacao.Nova }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
-            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "iniciarWindows", IniciaComWindows }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso } };
+            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "iniciarWindows", IniciaComWindows }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso },
+            { "temIA", ConsumoIA.Existe }, { "ia", LigadaIA ? ConsumoIA.Estado() : null } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
 
@@ -2325,6 +2556,7 @@ class Painel : Form
             else if (a == "cfg")
             {
                 if (v == "iniciar") IniciarComWindows(!IniciaComWindows);
+                else if (v == "ia") { config["ia"] = !LigadaIA; Salvar(); LerIA(); }
                 else if (v == "minimizado" || v == "autoAtualizar")
                 {
                     config[v] = !Ligada(v); Salvar();

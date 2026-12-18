@@ -18,6 +18,7 @@ One click turns each feature on or off without opening Settings. Right-click a b
 - **Power:** display, sleep and hibernate timeouts, separate for plugged in and on battery (a single set on desktops). The card of the power source in use stands out
 - **Shut down** after the time you pick
 - **Taskbar:** opens from the network, volume and battery icons instead of the Windows panel (Shift or Alt + click still opens the Windows panel)
+- **AI usage** (off by default): how much of the 5-hour and weekly limits of Claude, Codex and Gemini you used, one card per account. A line marks how much of the time has passed, so you see whether you are spending faster than it
 - **Settings:** four themes (Windows, Glass, Soft and Galaxy) in light, dark or following Windows, start with Windows, start minimized and automatic updates
 
 On Samsung laptops it also switches performance modes, each with its own timeouts and refresh rate, can use one mode when plugged in and another on battery, and controls battery protection, Dolby Atmos, camera block, HDR+, Vision Booster, easy Bluetooth connection and USB charging.
@@ -59,6 +60,7 @@ The panel looks for Samsung Settings and a battery, and shows only what the comp
 - External monitor brightness needs DDC/CI, which most monitors have; if a monitor has no slider, turn DDC/CI on in its own menu. The SDR brightness slider shows up only when HDR is on.
 - Switching the sound output uses the same Windows call as the Windows panel, which Microsoft does not document.
 - Every hour, and when the panel opens, it asks GitHub whether there is a newer version. With **Update automatically** on (the default), the new version installs while the panel is closed and the program comes back in the tray. Otherwise an **Update** button installs it with one click. Your settings are kept.
+- **AI usage** uses the sign-ins already on the PC: Claude Code (`~/.claude` and `~/.claude-*`, asking Anthropic directly), the Codex program and `agy usage` (Antigravity). Sign-ins are never renewed, copied or logged; when Claude Code's has expired, the card keeps the last reading and says how old it is. These are not official public interfaces and may change.
 - Settings and log are stored in `%LOCALAPPDATA%\WinQuickPanel`. Uninstalling keeps them.
 
 ## Build
