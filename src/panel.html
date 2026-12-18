@@ -516,12 +516,17 @@ function desenha(){
  clearTimeout(medida);medida=setTimeout(()=>{if(!pagina)enviar({a:'altura',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)})},400); // again after a card opens or closes
 }
 // the power column keeps room for its open drawer, so opening a card never changes the window height
+let reservaCol=0; // the height kept with the drawer closed, used again while it is open
 function reservar(){
  const g=document.querySelector('#painel .gaveta.reserva');if(!g)return;
- const col=g.closest('#painel>div');if(g.classList.contains('ab'))return; // open: the room it kept is now in use
- col.style.alignSelf='start';col.style.minHeight=''; // measures its content, not the row stretched by the other column
+ const col=g.closest('#painel>div');col.style.alignSelf='start';
+ // open: keeps the same height, because repainting drops the style and the AI cards it replaced may be taller than the drawer
+ // (the panel shrank, then grew upward when the drawer closed)
+ if(g.classList.contains('ab')){if(reservaCol)col.style.minHeight=reservaCol+'px';return}
+ col.style.minHeight=''; // measures its content, not the row stretched by the other column
  const ias=col.querySelector('.ias'),livre=ias?ias.offsetHeight-8:0; // the open drawer takes the place of the AI cards
- col.style.minHeight=col.offsetHeight+Math.max(0,g.querySelector('.dentro').offsetHeight-livre)+'px';
+ reservaCol=col.offsetHeight+Math.max(0,g.querySelector('.dentro').offsetHeight-livre);
+ col.style.minHeight=reservaCol+'px';
 }
 const relogio=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
 const restante=()=>Math.max(0,Math.ceil((fimTimer-Date.now())/1000));
@@ -757,7 +762,8 @@ if(host){host.addEventListener('message',e=>{
  const d=e.data;
  if(d.rede){rede=d.rede;historico.push([rede.d,rede.u]);if(historico.length>60)historico.shift();mostrarRede();return}
  if(d.pagina){pagina=d.pagina;anterior='';desenha();return}
- if(d.abrir){fecharMenu();if(pagina){pagina=null;const p=document.getElementById('painel');p.style.height='';p.style.minHeight='';anterior=''}desenha();requestAnimationFrame(()=>enviar({a:'abrindo',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)}));return} // redraws and says its height before the window shows
+ if(d.abrir){fecharMenu();fonteAberta=null; // always opens on the AI cards; the power drawer opens only when a card is clicked
+ if(pagina){pagina=null;const p=document.getElementById('painel');p.style.height='';p.style.minHeight='';anterior=''}desenha();requestAnimationFrame(()=>enviar({a:'abrindo',v:Math.ceil(document.getElementById('creditos').getBoundingClientRect().bottom+10)}));return} // redraws and says its height before the window shows
  if('musica' in d){
   const igual=m=>m&&JSON.stringify([m.titulo,m.artista,m.capa,m.fonte,m.tocando]),mudou=igual(M)!==igual(d.musica);
   M=d.musica;if(mudou&&!pagina)desenha();mostrarTempo();return;

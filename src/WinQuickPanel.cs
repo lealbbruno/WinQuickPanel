@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.19.0")]
-[assembly: AssemblyFileVersion("1.0.19.0")]
+[assembly: AssemblyVersion("1.0.20.0")]
+[assembly: AssemblyFileVersion("1.0.20.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -808,6 +808,9 @@ static class ConsumoIA
     static Dic LerGemini()
     {
         var i = new ProcessStartInfo(ExeAgy, "usage --json") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Casa };
+        // without this, every so often agy starts "agy --bg-updater" in a console of its own, which flashes on screen
+        // ("1" is ignored; it takes "true"). Antigravity keeps updating itself when the person uses it
+        i.EnvironmentVariables["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
         using (var p = Process.Start(i))
         using (new System.Threading.Timer(x => { try { p.Kill(); } catch { } }, null, 25000, Timeout.Infinite))
         {
