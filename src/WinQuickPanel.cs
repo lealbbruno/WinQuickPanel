@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.20.0")]
-[assembly: AssemblyFileVersion("1.0.20.0")]
+[assembly: AssemblyVersion("1.0.21.0")]
+[assembly: AssemblyFileVersion("1.0.21.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -701,7 +701,11 @@ static class ConsumoIA
     static Dic Login(string pasta)
     {
         string f = Path.Combine(pasta, ".credentials.json");
-        return File.Exists(f) ? Sub(new JavaScriptSerializer().Deserialize<Dic>(File.ReadAllText(f)), "claudeAiOauth") : null;
+        if (!File.Exists(f)) return null;
+        // the parser's error quotes the text it read, tokens included (a file caught half-written while Claude Code renews it):
+        // never let that message reach the log
+        try { return Sub(new JavaScriptSerializer().Deserialize<Dic>(File.ReadAllText(f)), "claudeAiOauth"); }
+        catch { throw new Exception("couldn't read the sign-in file (it may be being renewed)"); }
     }
     static List<string> PastasClaude()
     {
@@ -739,7 +743,7 @@ static class ConsumoIA
         if (Convert.ToInt64(o["expiresAt"]) < Agora) throw new Exception("sign-in waiting for Claude Code to renew it");
         System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
         var w = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://api.anthropic.com/api/oauth/usage");
-        w.AllowAutoRedirect = false; w.UserAgent = "WinQuickPanel"; w.Timeout = 15000;
+        w.AllowAutoRedirect = false; w.UserAgent = "WinQuickPanel"; w.Timeout = 15000; w.ReadWriteTimeout = 15000; // Timeout covers only the headers: a slow body would hold every card for 5 minutes
         w.Headers["Authorization"] = "Bearer " + (string)o["accessToken"]; w.Headers["anthropic-beta"] = "oauth-2025-04-20";
         Dic d;
         using (var r = w.GetResponse()) using (var s = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dic>(s.ReadToEnd());
