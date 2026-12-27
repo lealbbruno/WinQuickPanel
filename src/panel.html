@@ -208,6 +208,7 @@ input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
 .valores label{display:flex;flex-direction:column;gap:4px}
 .valores small,.nota{font-size:12px;color:var(--fraco)}
 .bloco{display:flex;flex-direction:column;gap:8px}
+.barras{display:flex;flex-direction:column;gap:14px;margin-top:auto} /* brightness and volume stay at the bottom, however few buttons there are above */
 .bloco.tema{margin-top:auto} /* stays at the bottom: an opening card fills the room above it without pushing it */
 /* plugged in / on battery: two cards; the one clicked opens its mode, timeouts and refresh rate below */
 .fontes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -502,7 +503,7 @@ function desenha(){
  document.getElementById('painel').className='';
  const botoes=`<div class="coluna">
   ${midia()}
-  ${tiles()}${telas()}${slider('vol','E767','Volume')}</div>`;
+  ${tiles()}<div class="barras">${telas()}${slider('vol','E767','Volume')}</div></div>`;
  pintar(`<div class="coluna">
   ${E.temSamsung&&E.temBateria?`<div class="bloco"><div class="plano"><span>${PLANO}<small>${E.plano?T('Cada fonte de energia tem o seu modo','Each power source has its own mode'):T('Um modo só, escolhido à mão','One mode, picked by hand')}</small></span>${chavePlano()}</div>
   ${E.plano?'':seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>${E.temSamsung?seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos'):''}`}

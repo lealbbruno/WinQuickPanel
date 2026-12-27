@@ -56,7 +56,7 @@ The panel looks for Samsung Settings and a battery, and shows only what the comp
 - It adds itself to the Windows startup the first time it runs. Turn that off in Settings (the gear at the bottom) or by right-clicking the tray icon.
 - Samsung features work by operating Samsung Settings in the background, so switching modes takes a few seconds, and a Samsung update may break something.
 - In a browser, the site name (YouTube, Spotify...) is shown only if its tab has been in front. Otherwise the browser name is shown.
-- The refresh rate changes only when a single display is connected.
+- With more than one screen, the refresh rate is the one of the laptop's own screen or, on a desktop, of the main monitor.
 - External monitor brightness needs DDC/CI, which most monitors have; if a monitor has no slider, turn DDC/CI on in its own menu. The SDR brightness slider shows up only when HDR is on.
 - Switching the sound output uses the same Windows call as the Windows panel, which Microsoft does not document.
 - Every hour, and when the panel opens, it asks GitHub whether there is a newer version. With **Update automatically** on (the default), the new version installs while the panel is closed and the program comes back in the tray. Otherwise an **Update** button installs it with one click. Your settings are kept.

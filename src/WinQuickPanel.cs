@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.21.0")]
-[assembly: AssemblyFileVersion("1.0.21.0")]
+[assembly: AssemblyVersion("1.0.22.0")]
+[assembly: AssemblyFileVersion("1.0.22.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -90,29 +90,39 @@ static class Nativo
         public short logpix; public int bpp, w, h, flags, hz, icm, icmi, media, dither, r1, r2, pw, ph;
     }
     [DllImport("user32.dll", CharSet = CharSet.Ansi)] static extern bool EnumDisplaySettings(string d, int n, ref DEVMODE m);
-    [DllImport("user32.dll", CharSet = CharSet.Ansi)] static extern int ChangeDisplaySettings(ref DEVMODE m, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Ansi)] static extern int ChangeDisplaySettingsEx(string d, ref DEVMODE m, IntPtr janela, int flags, IntPtr extra);
 
-    static DEVMODE Atual()
+    // the screen whose refresh rate the panel controls: with several, the laptop's own or, on a desktop, the main one.
+    // null = a laptop using only external monitors, which are left alone
+    static string TelaHz()
+    {
+        if (SystemInformation.MonitorCount > 1)
+        {
+            string interna = Telas.Interna();
+            if (interna != null || Painel.TemBateria) return interna;
+        }
+        var p = Screen.PrimaryScreen; return p == null ? null : p.DeviceName;
+    }
+    static DEVMODE Atual(string tela)
     {
         DEVMODE m = new DEVMODE(); m.size = (short)Marshal.SizeOf(typeof(DEVMODE));
-        EnumDisplaySettings(null, -1, ref m); return m;
+        EnumDisplaySettings(tela, -1, ref m); return m;
     }
-    public static int Hz() { return Atual().hz; }
+    public static int Hz() { return Atual(TelaHz()).hz; }
     public static List<int> HzPossiveis()
     {
-        DEVMODE a = Atual(), m = a; var s = new SortedDictionary<int, int>();
-        for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.w == a.w && m.h == a.h) s[m.hz] = 0;
+        string tela = TelaHz(); DEVMODE a = Atual(tela), m = a; var s = new SortedDictionary<int, int>();
+        for (int i = 0; EnumDisplaySettings(tela, i, ref m); i++) if (m.w == a.w && m.h == a.h) s[m.hz] = 0;
         return new List<int>(s.Keys);
     }
-    // only changes the refresh rate with a single display, so an external monitor is left alone
     public static string MudarHz(int hz, bool soTestar)
     {
-        if (SystemInformation.MonitorCount != 1) return "ignored: more than one display";
-        DEVMODE m = Atual();
+        string tela = TelaHz(); if (tela == null) return "ignored: only external monitors";
+        DEVMODE m = Atual(tela);
         if (m.hz == hz && !soTestar) return "already set";
         m.hz = hz; m.fields = 0x400000;
-        int r = ChangeDisplaySettings(ref m, soTestar ? 2 : 1);
-        return r == 0 ? "ok" : "erro " + r;
+        int r = ChangeDisplaySettingsEx(tela, ref m, IntPtr.Zero, soTestar ? 2 : 1, IntPtr.Zero);
+        return (r == 0 ? "ok" : "error " + r) + " on " + tela;
     }
 }
 
@@ -440,25 +450,43 @@ static class Telas
         }
     }
 
+    static int Listar(out Caminho[] caminhos) // the screens in use; returns the Windows error
+    {
+        uint nc, nm;
+        int erro = GetDisplayConfigBufferSizes(2, out nc, out nm); // QDC_ONLY_ACTIVE_PATHS
+        caminhos = new Caminho[nc]; var modos = new Modo[nm];
+        if (erro == 0) erro = QueryDisplayConfig(2, ref nc, caminhos, ref nm, modos, IntPtr.Zero);
+        if (erro == 0) Array.Resize(ref caminhos, (int)nc);
+        return erro;
+    }
+    static string Gdi(Caminho c) // \\.\DISPLAYn
+    {
+        var fonte = new NomeFonte(); fonte.cab.tipo = 1; fonte.cab.tamanho = Marshal.SizeOf(typeof(NomeFonte)); fonte.cab.ad = c.fonteAd; fonte.cab.id = c.fonteId;
+        return DisplayConfigGetDeviceInfo(ref fonte) == 0 ? fonte.gdi : null;
+    }
+    static bool EhInterna(Caminho c) { return c.tecnologia == 0x80000000 || c.tecnologia == 11 || c.tecnologia == 13; } // internal, embedded DisplayPort, embedded UDI
+    // the laptop's own screen, or null when it is off or there is none
+    public static string Interna()
+    {
+        Caminho[] caminhos; if (Listar(out caminhos) != 0) return null;
+        foreach (var c in caminhos) if (EhInterna(c)) return Gdi(c);
+        return null;
+    }
+
     static void LerTudo()
     {
         var novas = new List<Tela>();
-        uint nc, nm;
-        int erro = GetDisplayConfigBufferSizes(2, out nc, out nm); // QDC_ONLY_ACTIVE_PATHS
-        var caminhos = new Caminho[nc]; var modos = new Modo[nm];
-        if (erro == 0) erro = QueryDisplayConfig(2, ref nc, caminhos, ref nm, modos, IntPtr.Zero);
+        Caminho[] caminhos; int erro = Listar(out caminhos);
         if (erro != 0) { Log.Escrever("screens: could not list them (" + erro + ")"); return; }
-        for (int i = 0; i < nc; i++)
+        foreach (var c in caminhos)
         {
-            var c = caminhos[i];
-            var fonte = new NomeFonte(); fonte.cab.tipo = 1; fonte.cab.tamanho = Marshal.SizeOf(typeof(NomeFonte)); fonte.cab.ad = c.fonteAd; fonte.cab.id = c.fonteId;
-            if (DisplayConfigGetDeviceInfo(ref fonte) != 0) continue;
+            string gdi = Gdi(c); if (gdi == null) continue;
             var alvo = new NomeAlvo(); alvo.cab.tipo = 2; alvo.cab.tamanho = Marshal.SizeOf(typeof(NomeAlvo)); alvo.cab.ad = c.alvoAd; alvo.cab.id = c.alvoId;
             DisplayConfigGetDeviceInfo(ref alvo);
             // a duplicated screen shares the source (same \\.\DISPLAYn) with another: the target tells them apart
-            int indice = novas.FindAll(x => x.gdi == fonte.gdi).Count;
-            var t = new Tela { id = fonte.gdi + "#" + c.alvoId, gdi = fonte.gdi, indice = indice, ad = c.alvoAd, alvo = c.alvoId };
-            t.interna = c.tecnologia == 0x80000000 || c.tecnologia == 11 || c.tecnologia == 13; // internal, embedded DisplayPort, embedded UDI
+            int indice = novas.FindAll(x => x.gdi == gdi).Count;
+            var t = new Tela { id = gdi + "#" + c.alvoId, gdi = gdi, indice = indice, ad = c.alvoAd, alvo = c.alvoId };
+            t.interna = EhInterna(c);
             t.nome = t.interna ? Idioma.T("Tela do notebook", "Laptop screen") : string.IsNullOrEmpty(alvo.nome) ? Idioma.T("Tela", "Screen") + " " + (novas.Count + 1) : alvo.nome;
             // HDR on: the SDR content brightness
             var cor = new Cor(); cor.cab.tipo = 9; cor.cab.tamanho = Marshal.SizeOf(typeof(Cor)); cor.cab.ad = c.alvoAd; cor.cab.id = c.alvoId;
@@ -2381,7 +2409,7 @@ class Painel : Form
     bool Plano { get { return Samsung.Existe && TemBateria && config.ContainsKey("plano") && Convert.ToBoolean(config["plano"]); } }
     bool? fonteTeste; // power source simulated by --teste-energia
     // a desktop has no battery: the panel shows a single set of timeouts (--sem-bateria simulates that in tests)
-    static bool TemBateria { get { return Array.IndexOf(Environment.GetCommandLineArgs(), "--sem-bateria") < 0 && (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0; } }
+    public static bool TemBateria { get { return Array.IndexOf(Environment.GetCommandLineArgs(), "--sem-bateria") < 0 && (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0; } }
     bool escuroVisto; bool bloqueado; int tentativas; DateTime trocarEm = DateTime.MaxValue;
 
     // mode chosen for a power source; until something is chosen, it follows what is in use
