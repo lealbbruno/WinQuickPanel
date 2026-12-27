@@ -7,9 +7,9 @@
 html,body{overflow:hidden;user-select:none}
 body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
  --bg:#2c2c2c;--card:#383838;--borda:#454545;--txt:#fff;--fraco:#bdbdbd;--ac:#4cc2ff;--act:#000;--r:6px;
- --conectado:#6ccb5f;--bt-pareado:#a6a6a6;
+ --conectado:#6ccb5f;--bt-pareado:#a6a6a6;--sol:#ffca45;
  background:var(--bg);color:var(--txt);padding:16px;min-height:100vh}
-body.claro{--conectado:#0f7b0f;--bt-pareado:#6b6b6b}
+body.claro{--conectado:#0f7b0f;--bt-pareado:#6b6b6b;--sol:#c57300}
 body.win.claro{--bg:#f3f3f3;--card:#fdfdfd;--borda:#e0e0e0;--txt:#1a1a1a;--fraco:#5c5c5c;--ac:#0067c0;--act:#fff}
 body.t-mac{--bg:#d9b8d0;--card:#ffffff80;--borda:#ffffff90;--txt:#141418;--fraco:#2f2f37;--ac:#007aff;--act:#fff;--r:12px;background:linear-gradient(135deg,#ffc0b5,#c3b0dc 50%,#a8cbfa)}
 body.t-mac.escuro{--bg:#2a2342;--card:#ffffff1f;--borda:#ffffff2e;--txt:#fff;--fraco:#cfc9de;--ac:#4aa3ff;--act:#06121f;background:linear-gradient(135deg,#5a2f45,#3a2f63 50%,#1f3d6b)}
@@ -145,14 +145,19 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .faixa .x .fi{font-size:10px;width:auto}
 .faixa.calado img,.faixa.calado input{opacity:.45}
 .linha b,.sublinha b{width:30px;text-align:right;font-weight:400;color:var(--fraco)}
-/* one slider per screen; the gear opens the monitor and SDR brightness apart */
-.sol{position:relative;width:22px;flex:none;display:grid;place-items:center}
-.sol sub{position:absolute;right:-5px;bottom:-7px;font-size:10px;color:var(--fraco)}
-.mudo.mix.eng{justify-content:center}
-.mudo.mix.eng .fi{font-size:16px;transition:transform .3s}
-.mudo.mix.eng.on .fi{transform:rotate(60deg);color:var(--ac)}
-/* the chain hangs from the second screen's row, exactly in the middle of the space above it, whatever is up there (a closed drawer included) */
-.linha.com-corrente{position:relative;margin-top:10px}
+/* brightness and volume: one card each, with its own name and color, so one is never taken for the other. They stay at the bottom, however few buttons there are above */
+.barras{display:flex;flex-direction:column;gap:10px;margin-top:auto}
+.cbarra{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:10px 14px}
+.t-neu .cbarra{box-shadow:4px 4px 9px #bcc3ce,-4px -4px 9px #fff}
+.t-neu.escuro .cbarra{box-shadow:4px 4px 9px #1d212a,-4px -4px 9px #39404e}
+.cnome{display:flex;align-items:center;gap:10px;min-height:22px}
+.cnome>span{flex:1;font-weight:600}
+.cnome>.fi,.cnome>.mudo:not(.mix) .fi{width:22px;text-align:center}
+.cbarra.brilho .cnome>.fi{color:var(--sol)}
+.cbarra.brilho input{accent-color:var(--sol)}
+.linha>em{width:12px;flex:none;font-style:normal;color:var(--fraco)}
+.mudo.eng .fi{font-size:16px;transition:transform .3s}
+.mudo.eng.on .fi{transform:rotate(60deg);color:var(--ac)}
 /* an output looks like the volume cards below it: same card, same 32 px icon, two lines of the same height */
 #painel>div.saidas{display:flex;flex-direction:column;gap:4px;flex:none}
 .saidas>small{font-size:12px;color:var(--fraco);margin:0 0 2px 2px}
@@ -165,19 +170,16 @@ button:focus:not(:focus-visible){outline:none} /* no ring after a mouse click, o
 .saida em{display:block;font-style:normal;font-size:12px;line-height:16px;margin-top:4px;color:var(--fraco)}
 .saida.on{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
 .saida.on em{color:var(--ac)}
-.gaveta.gtela:not(.ab){margin-top:-14px} /* a closed drawer takes no room: the space between two screens is the same with or without a gear */
-.corrente{position:absolute;left:0;top:-23px}
-.corrente button{width:22px;height:22px;display:grid;place-items:center;background:var(--bg);border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s;z-index:1}
-.corrente button .fi{font-size:13px;width:auto;transform:rotate(90deg)}
-.corrente button:hover{opacity:1}
-.corrente button.on{color:var(--ac);opacity:1}
-.corrente button:active{transform:scale(.88)}
-.t-mac .corrente button{background:none}
-.gaveta .dentro.telasub{padding:4px 0 2px 34px}
+.gaveta.gtela:not(.ab){margin-top:-6px} /* a closed drawer takes no room */
+.corrente{width:22px;height:22px;display:grid;place-items:center;background:none;border:0;border-radius:50%;color:var(--fraco);opacity:.6;transition:color .2s,opacity .2s,transform .1s}
+.corrente .fi{font-size:14px;transform:rotate(90deg)}
+.corrente:hover{opacity:1}
+.corrente.on{color:var(--ac);opacity:1}
+.corrente:active{transform:scale(.88)}
+.telasub{display:flex;flex-direction:column;gap:8px}
 .telasub>small{font-size:12px;color:var(--fraco)}
 .sublinha{display:flex;align-items:center;gap:12px}
 .sublinha span{width:118px;flex:none;font-size:12px;color:var(--fraco)}
-.sublinha::after{content:'';width:42px;flex:none}
 input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
 .midia{display:flex;justify-content:center;align-items:center;gap:40px;background:var(--card);border:1px solid var(--borda);border-radius:var(--r);padding:8px;min-height:70px} /* same height with or without a song, so a song starting doesn't resize the window */
 .midia.com{justify-content:flex-start;align-items:center;gap:10px;position:relative;overflow:hidden}
@@ -208,7 +210,6 @@ input[type=range]{flex:1;accent-color:var(--ac);min-width:0}
 .valores label{display:flex;flex-direction:column;gap:4px}
 .valores small,.nota{font-size:12px;color:var(--fraco)}
 .bloco{display:flex;flex-direction:column;gap:8px}
-.barras{display:flex;flex-direction:column;gap:14px;margin-top:auto} /* brightness and volume stay at the bottom, however few buttons there are above */
 .bloco.tema{margin-top:auto} /* stays at the bottom: an opening card fills the room above it without pushing it */
 /* plugged in / on battery: two cards; the one clicked opens its mode, timeouts and refresh rate below */
 .fontes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -370,19 +371,18 @@ function tiles(){
  ${sam('usb','E88E',T('Carga por USB','USB charging'))}${tile('E793',T('Tema escuro','Dark theme'),E.escuro,'data-a="escuro"')}${tileTimer()}</div>`;
 }
 // brightness: one slider per screen moves everything it has; the gear shows the monitor and SDR (HDR) brightness apart
-let telaAberta=null;
+let telaAberta=false;
 function telas(){
- const l=E.telas||[];
- return l.map((t,i)=>{
-  const v=t.brilho>=0?t.brilho:t.sdr,dois=t.brilho>=0&&t.sdr>=0,aberto=telaAberta===t.id,nome=esc(t.nome),id=esc(t.id);
-  const sub=(q,rot,val)=>`<label class="sublinha"><span>${rot}</span><input type="range" min="0" max="100" value="${val}" data-t="${id}" data-q="${q}" aria-label="${nome}: ${rot}"><b>${val}</b></label>`;
-  return `<div class="linha ${i===1?'com-corrente':''}" title="${nome}">${i===1?corrente():''}<span class="sol">${ic('E706')}${l.length>1?`<sub>${i+1}</sub>`:''}</span><input type="range" min="0" max="100" value="${v}" data-t="${id}" data-q="ambos" aria-label="${T('Brilho','Brightness')}: ${nome}"><b>${v}</b>${dois?`<button class="mudo mix eng ${aberto?'on':''}" data-a="telaajuste" data-v="${id}" title="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-expanded="${aberto}">${ic('E713')}</button>`:'<i class="mix"></i>'}</div>
-  ${dois?`<div class="gaveta gtela ${aberto?'ab':''}"><div><div class="dentro telasub"><small>${nome}</small>${sub('ddc',T('Monitor','Monitor'),t.brilho)}${sub('sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div></div></div>`:''}`;
- }).join('');
+ const l=E.telas||[],sep=l.filter(t=>t.brilho>=0&&t.sdr>=0);
+ if(!l.length)return '';
+ const sub=(t,q,rot,val)=>`<label class="sublinha"><span>${rot}</span><input type="range" min="0" max="100" value="${val}" data-t="${esc(t.id)}" data-q="${q}" aria-label="${esc(t.nome)}: ${rot}"><b>${val}</b></label>`;
+ return `<div class="cbarra brilho"><div class="cnome">${ic('E706')}<span>${T('Brilho','Brightness')}</span>${l.length>1?corrente():''}${sep.length?`<button class="mudo eng ${telaAberta?'on':''}" data-a="telaajuste" title="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-label="${T('Brilho do monitor e do SDR separados','Monitor and SDR brightness apart')}" aria-expanded="${telaAberta}">${ic('E713')}</button>`:''}</div>
+  ${l.map((t,i)=>`<div class="linha" title="${esc(t.nome)}">${l.length>1?`<em>${i+1}</em>`:''}<input type="range" min="0" max="100" value="${principal(t)}" data-t="${esc(t.id)}" data-q="ambos" aria-label="${T('Brilho','Brightness')}: ${esc(t.nome)}"><b>${principal(t)}</b></div>`).join('')}
+  ${sep.length?`<div class="gaveta gtela ${telaAberta?'ab':''}"><div><div class="dentro">${sep.map(t=>`<div class="telasub"><small>${esc(t.nome)}</small>${sub(t,'ddc',T('Monitor','Monitor'),t.brilho)}${sub(t,'sdr',T('Conteúdo SDR (HDR)','SDR content (HDR)'),t.sdr)}</div>`).join('')}</div></div></div>`:''}</div>`;
 }
 // the chain between the screens: linked, moving one slider moves all of them, keeping the difference between them
 const ligadas=()=>!!(E.config&&E.config.telasElo);
-const corrente=()=>`<div class="corrente"><button class="${ligadas()?'on':''}" data-a="telaselo" title="${ligadas()?T('Telas juntas: clique para soltar','Screens linked: click to unlink'):T('Mexer as telas juntas','Move the screens together')}" aria-pressed="${ligadas()}">${ic('E71B')}</button></div>`;
+const corrente=()=>`<button class="corrente ${ligadas()?'on':''}" data-a="telaselo" title="${ligadas()?T('Telas juntas: clique para soltar','Screens linked: click to unlink'):T('Mexer as telas juntas','Move the screens together')}" aria-label="${T('Mexer as telas juntas','Move the screens together')}" aria-pressed="${ligadas()}">${ic('E71B')}</button>`;
 const principal=t=>t.brilho>=0?t.brilho:t.sdr;
 let baseTelas=null; // values when the drag started, so a screen stopped at 0 or 100 gets its difference back
 function arrastarJuntas(id,n){
@@ -400,7 +400,12 @@ function arrastarJuntas(id,n){
 }
 // mixer icon like the Windows one: a slider on top, another with the speaker below
 const MIX='<svg viewBox="0 0 22 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5h10M16.4 5H21M1 14.5h6"/><circle cx="13.7" cy="5" r="2.5"/><path d="M10 12.8h1.8l3-2.6v8.6l-3-2.6H10z" fill="currentColor"/><path d="M17.2 12.7q1.3 1.8 0 3.6M19.4 11.2q2.4 3.3 0 6.6"/></svg>';
-const slider=(k,icone,nome)=>E[k]<0?'':`<div class="linha">${k==='vol'?`<button class="mudo" data-a="mudo" title="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}" aria-label="${E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute')}">${ic(E.mudo?'E74F':icone)}</button>`:ic(icone)}<input type="range" min="0" max="100" value="${E[k]}" data-s="${k}" aria-label="${nome}"><b>${E[k]}</b>${k==='vol'?`<button class="mudo mix" data-a="pagina" data-v="som" title="${T('Saída de som e volume por aplicativo','Sound output and volume per app')}" aria-label="${T('Saída de som e volume por aplicativo','Sound output and volume per app')}">${MIX}${ic('E76C')}</button>`:'<i class="mix"></i>'}</div>`;
+function cartaoVolume(){
+ if(E.vol<0)return '';
+ const som=E.mudo?T('Ativar o som','Unmute'):T('Silenciar','Mute'),apps=T('Saída de som e volume por aplicativo','Sound output and volume per app');
+ return `<div class="cbarra"><div class="cnome"><button class="mudo" data-a="mudo" title="${som}" aria-label="${som}">${ic(E.mudo?'E74F':'E767')}</button><span>${T('Volume','Volume')}</span><button class="mudo mix" data-a="pagina" data-v="som" title="${apps}" aria-label="${apps}">${MIX}${ic('E76C')}</button></div>
+  <div class="linha"><input type="range" min="0" max="100" value="${E.vol}" data-s="vol" aria-label="${T('Volume','Volume')}"><b>${E.vol}</b></div></div>`;
+}
 function seletor(f,k,m=editando){
  const atual=E.config.modos[m][f][k];
  let ops=k==='hz'?E.hzs.slice():TEMPOS.slice();
@@ -503,7 +508,7 @@ function desenha(){
  document.getElementById('painel').className='';
  const botoes=`<div class="coluna">
   ${midia()}
-  ${tiles()}<div class="barras">${telas()}${slider('vol','E767','Volume')}</div></div>`;
+  ${tiles()}<div class="barras">${telas()}${cartaoVolume()}</div></div>`;
  pintar(`<div class="coluna">
   ${E.temSamsung&&E.temBateria?`<div class="bloco"><div class="plano"><span>${PLANO}<small>${E.plano?T('Cada fonte de energia tem o seu modo','Each power source has its own mode'):T('Um modo só, escolhido à mão','One mode, picked by hand')}</small></span>${chavePlano()}</div>
   ${E.plano?'':seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>${E.temSamsung?seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos'):''}`}
@@ -723,7 +728,7 @@ document.addEventListener('click',e=>{
   enviar({a:pagina==='wifi'?'esquecerwifi':'removerbt',v,e:confirmarEnd});conectando=v;esquecendo=true;confirmar=null;falha='';desenha();return;
  }
  if(a==='saida'){saidas.forEach(s=>s.padrao=s.id===v);desenha();enviar({a,v});return}
- if(a==='telaajuste'){telaAberta=telaAberta===v?null:v;desenha();return}
+ if(a==='telaajuste'){telaAberta=!telaAberta;desenha();return}
  if(a==='fonte'){fonteAberta=fonteAberta===v?null:v;desenha();return}
  if(a==='modo'){if(E.indo>=0||+v===E.modo)return;editando=v;E.indo=+v;enviar({a,v});desenha();return}
  if(a==='samsung'||a==='hdr'){ultimo=`data-a="${a}"`+(a==='samsung'?` data-v="${v}"`:'');if(pendentes.has(ultimo))return;pendentes.add(ultimo);b.classList.add('carregando')}
