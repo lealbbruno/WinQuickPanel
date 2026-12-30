@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.23.0")]
-[assembly: AssemblyFileVersion("1.0.23.0")]
+[assembly: AssemblyVersion("1.0.24.0")]
+[assembly: AssemblyFileVersion("1.0.24.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -742,12 +742,11 @@ static class ConsumoIA
         foreach (var p in todas)
             try
             {
-                var o = Login(p); object fim;
-                if (o == null || !o.ContainsKey("accessToken")) continue;
-                if (o.TryGetValue("refreshTokenExpiresAt", out fim) && fim != null && Convert.ToInt64(fim) < Agora) continue; // a sign-in that is over
-                l.Add(p);
+                // refreshTokenExpiresAt is not checked: past it the account still works until the access token ends, and its card must stay
+                var o = Login(p);
+                if (o != null && o.ContainsKey("accessToken")) l.Add(p);
             }
-            catch { }
+            catch { l.Add(p); } // file caught half-written: the account is there, its card keeps the last reading
         return l;
     }
     // the editor whose settings point to this folder; the default folder belongs to VS Code when its extension is there
