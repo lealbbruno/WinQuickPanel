@@ -26,8 +26,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("WinQuickPanel")]
 [assembly: AssemblyProduct("WinQuickPanel")]
-[assembly: AssemblyVersion("1.0.24.0")]
-[assembly: AssemblyFileVersion("1.0.24.0")]
+[assembly: AssemblyVersion("1.0.25.0")]
+[assembly: AssemblyFileVersion("1.0.25.0")]
 
 /* Portuguese when Windows is in Portuguese, English everywhere else (--lang en or --lang pt forces one) */
 static class Idioma
@@ -905,6 +905,8 @@ static class Radios
         return null;
     }
     static RadioKind Tipo(string k) { return k == "wifi" ? RadioKind.WiFi : RadioKind.Bluetooth; }
+    // any radio at all, mobile data included; true when the list couldn't be read (a failed reading proves nothing)
+    public static bool Algum() { try { return Esperar(Radio.GetRadiosAsync()).Count > 0; } catch { return true; } }
     public static bool? Ligado(string k)
     {
         try { var r = Achar(Tipo(k)); return r == null ? (bool?)null : r.State == RadioState.On; }
@@ -916,6 +918,52 @@ static class Radios
         if (r == null) throw new Exception(Idioma.T("rádio não encontrado", "radio not found"));
         var res = Esperar(r.SetStateAsync(ligar ? RadioState.On : RadioState.Off));
         if (res != RadioAccessStatus.Allowed) throw new Exception(Idioma.T("o Windows não permitiu (", "Windows didn't allow it (") + res + ")");
+    }
+}
+
+/* Airplane mode: the system-wide switch behind the Windows button (not documented). Windows turns the radios off by itself
+   and, when airplane mode ends, turns back on the ones that were on before */
+static class ModoAviao
+{
+    [ComImport, Guid("db3afbfb-08e6-46c6-aa70-bf9a34c30ab7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IRadioManager
+    {
+        [PreserveSig] int IsRMSupported(out uint sim);
+        [PreserveSig] int GetUIRadioInstances(out IntPtr lista);
+        [PreserveSig] int GetSystemRadioState(out int radios, out int x, out int motivo); // radios: 1 = allowed, 0 = airplane mode
+        [PreserveSig] int SetSystemRadioState(int radios);
+    }
+    static T Com<T>(Func<IRadioManager, T> usar)
+    {
+        object o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("581333F6-28DB-41BE-BC7A-FF201F12F3F6")));
+        try { return usar((IRadioManager)o); } finally { Marshal.ReleaseComObject(o); }
+    }
+    static bool falhou; // logs the first failure only: the state is read every time the panel refreshes
+    // --teste-aviao-falso: a made-up switch, to check slow answers and failures without dropping the network
+    public class Falso { public bool Ligado; public int Gravacoes, MudoMs; public DateTime MudoAte; }
+    public static Falso Teste;
+    public static bool? Ligado() // null: couldn't be read, or this Windows doesn't have it
+    {
+        if (Teste != null) return DateTime.Now < Teste.MudoAte ? (bool?)null : Teste.Ligado;
+        try
+        {
+            return Com(r =>
+            {
+                uint sim; int radios, x, motivo;
+                int hr = r.IsRMSupported(out sim); if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                if (sim == 0) return (bool?)null;
+                hr = r.GetSystemRadioState(out radios, out x, out motivo); if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                return radios == 0;
+            });
+        }
+        catch (Exception e) { if (!falhou) Log.Escrever("airplane mode: " + e.Message); falhou = true; return null; }
+    }
+    public static void Definir(bool ligar)
+    {
+        if (Teste != null) { Thread.Sleep(300); Teste.Ligado = ligar; Teste.Gravacoes++; Teste.MudoAte = DateTime.Now.AddMilliseconds(Teste.MudoMs); }
+        else { int hr = Com(r => r.SetSystemRadioState(ligar ? 0 : 1)); if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+        var espera = Stopwatch.StartNew(); // Windows may take a moment to report the new state
+        while (Ligado() != ligar) { if (espera.ElapsedMilliseconds > 2000) throw new Exception("not confirmed in 2 s"); Thread.Sleep(50); }
     }
 }
 
@@ -2027,6 +2075,34 @@ class Painel : Form
         catch (Exception e) { Log.Escrever("night light: " + e.Message); aviso = e.Message; }
         Enviar();
     }
+    // Airplane mode: switched off the window's thread; quick clicks only set the wish, and the last click wins
+    bool? aviaoQuer, aviaoVisto; bool aviaoIndo; string erroAviao = "";
+    void AlternarAviao()
+    {
+        bool? agora = aviaoQuer ?? ModoAviao.Ligado();
+        if (agora == null) { ErroAviao("state not read"); Enviar(); return; } // never guesses: it could turn on what the person wants off
+        erroAviao = ""; aviaoQuer = !agora; AplicarAviao();
+    }
+    void ErroAviao(string detalhe) { Log.Escrever("airplane mode: " + detalhe); erroAviao = Idioma.T("Modo avião: sem resposta", "Airplane mode: no answer"); }
+    void AplicarAviao()
+    {
+        Enviar(); // the button changes right away
+        if (aviaoIndo) return;
+        aviaoIndo = true; bool quer = aviaoQuer.Value;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            string erro = "";
+            try { ModoAviao.Definir(quer); } catch (Exception e) { erro = e.Message; }
+            BeginInvoke((Action)(() =>
+            {
+                aviaoIndo = false;
+                if (aviaoQuer != quer) { AplicarAviao(); return; } // clicked again meanwhile: the last click counts, even after a failure
+                aviaoQuer = null; if (erro != "") ErroAviao(erro); else aviaoVisto = quer;
+                Enviar();
+            }));
+            foreach (int ms in new[] { 1000, 3000 }) { Thread.Sleep(ms); BeginInvoke((Action)Enviar); } // the radios take a moment to follow
+        });
+    }
     DateTime desligarEm = DateTime.MinValue; bool avisou;
     public volatile bool AbrirAoIniciar;
     int modo = -2, indo = -1; bool naTomada; // indo: Samsung mode being switched on (-1 = none)
@@ -2055,7 +2131,7 @@ class Painel : Form
         menu.Items.Add(Idioma.T("Restaurar meus tempos originais", "Restore my original timeouts"), null, (s, e) => Restaurar());
         menu.Items.Add(Idioma.T("Sair", "Exit"), null, (s, e) =>
         {
-            for (int i = 0; ocupado && i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
+            for (int i = 0; (ocupado || aviaoIndo) && i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
             bandeja.Visible = false; Application.Exit();
         });
         menu.Opening += (s, e) => { using (var k = Registry.CurrentUser.OpenSubKey(RUN)) iniciar.Checked = k != null && k.GetValue("WinQuickPanel") != null; };
@@ -2205,7 +2281,7 @@ class Painel : Form
     {
         if (!Visible || animando) return; animando = true;
         Deslizar(Top, ForaDaTela, 170, false);
-        Hide(); animando = false; escondidoEm = DateTime.Now;
+        Hide(); animando = false; escondidoEm = DateTime.Now; erroAviao = ""; // already seen
     }
 
     int lendoMusica;
@@ -2500,11 +2576,14 @@ class Painel : Form
     void Enviar()
     {
         if (!pronto) return;
+        aviaoVisto = ModoAviao.Ligado() ?? aviaoVisto; // a reading that fails once doesn't take the button away
+        bool? wifi = Radios.Ligado("wifi"), bt = Radios.Ligado("bt"), aviao = aviaoQuer ?? aviaoVisto;
+        if (aviaoQuer == null && aviao == false && wifi == null && bt == null && !Radios.Algum()) aviao = null; // no radio to turn off: no button
         var est = new Dic {
             { "config", config }, { "modo", modo }, { "indo", indo }, { "tomada", naTomada }, { "telas", Telas.Estado() }, { "vol", Som.Ler() }, { "mudo", Som.Mudo() },
             { "bateria", (int)Math.Round(SystemInformation.PowerStatus.BatteryLifePercent * 100) },
             { "hzs", Nativo.HzPossiveis() }, { "forcar", Forcar }, { "plano", Plano }, { "modoac", ModoDe(true) }, { "modobat", ModoDe(false) }, { "nova", Atualizacao.Estado }, { "novaVersao", Atualizacao.Nova }, { "versao", Atualizacao.Versao.ToString(3) }, { "desvio", ComDesvio },
-            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", Radios.Ligado("wifi") }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", Radios.Ligado("bt") }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "iniciarWindows", IniciaComWindows }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso },
+            { "falta", desligarEm == DateTime.MinValue ? 0 : (int)Math.Ceiling((desligarEm - DateTime.Now).TotalSeconds) }, { "wifi", wifi }, { "noite", noiteQuer ?? LuzNoturna.Ligada() }, { "bt", bt }, { "aviao", aviao }, { "erroAviao", erroAviao }, { "samsung", samsung }, { "temSamsung", Samsung.Existe }, { "iniciarWindows", IniciaComWindows }, { "temBateria", TemBateria }, { "escuro", Escuro() }, { "ocupado", ocupado }, { "aviso", aviso },
             { "temIA", ConsumoIA.Existe }, { "ia", LigadaIA ? ConsumoIA.Estado() : null } };
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(est));
     }
@@ -2610,6 +2689,7 @@ class Painel : Form
                 catch (Exception e) { Log.Escrever("radio " + v + ": " + e.Message); aviso = (v == "wifi" ? "Wi-Fi: " : "Bluetooth: ") + e.Message; }
                 Enviar(); EnviarLista(v, 2500); // the button shows the real state, also after a refusal
             }
+            else if (a == "aviao") AlternarAviao();
             else if (a == "lista") EnviarLista(v);
             else if (a == "conectarwifi") ConectarWifi(v, m.ContainsKey("senha") ? Convert.ToString(m["senha"]) : "", !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
             else if (a == "conectarbt") ConectarBluetooth(v, !m.ContainsKey("quer") || Convert.ToString(m["quer"]) != "0");
@@ -2698,6 +2778,54 @@ class Painel : Form
             using (var arq = File.Create(Path.Combine(teste, f ? "tomada.png" : "bateria.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, arq);
         }
         Application.Exit();
+    }
+    /* --teste-aviao: turns airplane mode on and off for real (the network drops for a few seconds), then four quick clicks, which must
+       end where they started. --teste-aviao-falso: slow answers and failures, on a made-up switch. Both leave it off */
+    async void TesteAviao(bool falso)
+    {
+        if (falso) ModoAviao.Teste = new ModoAviao.Falso();
+        else if (ModoAviao.Ligado() != false) { Log.Escrever("TESTE avião: já ligado ou não existe, nada feito"); Application.Exit(); return; }
+        Func<System.Threading.Tasks.Task> clicar = async () =>
+        {
+            if (await web.CoreWebView2.ExecuteScriptAsync("(b=>b?(b.click(),1):0)(document.querySelector('[data-a=aviao]'))") != "1") throw new Exception("o botão não está no painel");
+            await System.Threading.Tasks.Task.Delay(120);
+        };
+        Func<System.Threading.Tasks.Task> assentar = async () => { for (int i = 0; aviaoIndo && i < 100; i++) await System.Threading.Tasks.Task.Delay(100); await System.Threading.Tasks.Task.Delay(200); };
+        Action<string, bool> conferir = (q, ok) => Log.Escrever("TESTE avião " + (ok ? "OK" : "FALHOU") + " " + q + ": avião=" + ModoAviao.Ligado() + " wifi=" + Radios.Ligado("wifi") + " bt=" + Radios.Ligado("bt") + " erro=" + erroAviao);
+        Func<string, System.Threading.Tasks.Task> foto = async n => { using (var f = File.Create(Path.Combine(teste, n + ".png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); };
+        try
+        {
+            if (falso)
+            {
+                var x = ModoAviao.Teste;
+                x.MudoMs = 800; await clicar(); await assentar(); conferir("resposta lenta", x.Ligado && erroAviao == "");
+                x.MudoMs = 0; await clicar(); await assentar(); conferir("desligar", !x.Ligado && erroAviao == "");
+                x.MudoMs = 2600; await clicar(); await System.Threading.Tasks.Task.Delay(400); x.MudoMs = 0; await clicar(); await assentar(); conferir("ligar sem confirmação e desligar no meio", !x.Ligado && erroAviao == "" && x.Gravacoes == 4);
+                x.MudoAte = DateTime.Now.AddSeconds(1.5); await clicar(); await assentar(); conferir("clique sem leitura não grava nada", x.Gravacoes == 4 && erroAviao != ""); await foto("aviao-erro");
+                await System.Threading.Tasks.Task.Delay(1500); await clicar(); await assentar(); conferir("o erro some no próximo clique", x.Ligado && erroAviao == "");
+                x.MudoMs = 2600; await clicar(); await assentar(); conferir("falha de verdade avisa", erroAviao != ""); x.MudoMs = 0;
+            }
+            else
+            {
+                bool? wifi = Radios.Ligado("wifi"), bt = Radios.Ligado("bt"); // what must come back
+                foreach (bool q in new[] { true, false })
+                {
+                    var r = Stopwatch.StartNew(); await clicar(); await assentar();
+                    conferir((q ? "ligar" : "desligar") + " em " + r.ElapsedMilliseconds + " ms", ModoAviao.Ligado() == q);
+                    if (ModoAviao.Ligado() != q) return;
+                    await System.Threading.Tasks.Task.Delay(5000); conferir("5 s depois", q ? Radios.Ligado("wifi") != true && Radios.Ligado("bt") != true : Radios.Ligado("wifi") == wifi && Radios.Ligado("bt") == bt); await foto(q ? "aviao-ligado" : "aviao-desligado");
+                }
+                for (int i = 0; i < 4; i++) await clicar();
+                await assentar(); await System.Threading.Tasks.Task.Delay(5000); conferir("4 cliques rápidos", ModoAviao.Ligado() == false && Radios.Ligado("wifi") == wifi && Radios.Ligado("bt") == bt);
+            }
+        }
+        catch (Exception e) { Log.Escrever("TESTE avião FALHOU: " + e.Message); }
+        finally
+        {
+            for (int i = 0; aviaoIndo && i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
+            try { if (ModoAviao.Ligado() != false) ModoAviao.Definir(false); } catch (Exception e) { Log.Escrever("TESTE avião: não voltou: " + e.Message); }
+            Application.Exit();
+        }
     }
     bool testando;
     void Testar()
@@ -2905,6 +3033,8 @@ class Painel : Form
             foto();
             return;
         }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-aviao") { TesteAviao(false); return; }
+        if (Environment.GetCommandLineArgs()[1] == "--teste-aviao-falso") { TesteAviao(true); return; }
         if (Environment.GetCommandLineArgs()[1] != "--teste") { Log.Escrever("TESTE desconhecido"); Application.Exit(); return; }
         int original = modo, outro = original == 2 ? 1 : 2;
         LerSamsung(() =>

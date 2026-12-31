@@ -31,6 +31,11 @@ button,select{font:inherit;color:inherit;cursor:pointer}
 .tile.on>i{background:var(--ac);color:var(--act);border-color:var(--ac)}
 .tile>i.texto{font:700 13px "Segoe UI",sans-serif}
 .tile span{font-size:12px;white-space:nowrap}
+/* 13 buttons (Samsung): four in the first row, three in the others, so no button is left alone in a row */
+.tiles.quatro{grid-template-columns:repeat(12,minmax(0,1fr))}
+.tiles.quatro .tile{grid-column:span 4}
+.tiles.quatro .tile:nth-child(-n+4){grid-column:span 3}
+.tiles.quatro .split button:last-child{width:30px}
 .tile.incerto{opacity:.65}
 .tile.ausente{opacity:.35;pointer-events:none}
 .tile>i,.seg button,.midia button,.item,.sw,.sw:after,.ic,.split button{transition:background-color .17s,color .17s,border-color .17s,transform .1s,filter .12s}
@@ -365,7 +370,8 @@ function tiles(){
  const falta=k=>k in s?'':lido?'ausente':'incerto';
  const sam=(k,icone,nome)=>E.temSamsung?tile(icone,nome,s[k],`data-a="samsung" data-v="${k}"`,falta(k)):'';
  const atalho=(icone,nome,uri)=>tile(icone,nome,false,`data-a="abrir" data-v="${uri}"`);
- return `<div class="tiles">${dividido('wifi','E701')}${dividido('bt','E702')}${tile('F08C',T('Luz noturna','Night light'),noite(),'data-a="noite"',noite()===null?'incerto':'')}
+ const temAviao=E.aviao!==null;
+ return `<div class="tiles${temAviao&&E.temSamsung?' quatro':''}">${dividido('wifi','E701')}${dividido('bt','E702')}${temAviao?tile('E709',T('Modo avião','Airplane mode'),E.aviao,'data-a="aviao"'):''}${tile('F08C',T('Luz noturna','Night light'),noite(),'data-a="noite"',noite()===null?'incerto':'')}
  ${sam('protecao','EA18',T('Prot. bateria','Battery prot.'))}${sam('dolby','E7F6','Dolby Atmos')}${sam('camera','E722',T('Bloq. câmera','Block camera'))}
  ${E.temSamsung?tile('HDR',T('HDR+ claro','Bright HDR+'),s.hdr,`data-a="hdr" data-v="${s.hdr?0:1}"`,falta('hdr')):''}${sam('vision','E706','Vision Booster')}${sam('facil','E71B',T('Conexão fácil BT','Easy Bluetooth'))}
  ${sam('usb','E88E',T('Carga por USB','USB charging'))}${tile('E793',T('Tema escuro','Dark theme'),E.escuro,'data-a="escuro"')}${tileTimer()}</div>`;
@@ -495,6 +501,7 @@ function mostrarTempo(){
  b.style.width=M.total?M.pos/M.total*100+'%':'0';
 }
 let medida=0;
+const situacao=()=>esc(E.erroAviao)||E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'));
 function desenha(){
  if(!E)return;
  const c=E.config,claro=c.claro==='claro'||(c.claro==='auto'&&!E.escuro);
@@ -503,6 +510,7 @@ function desenha(){
  if(editando===null||!(editando in c.modos))editando=String(Math.max(E.modo,0));
  if(pagina){
   document.querySelector('#rodape [data-v="config"]')?.setAttribute('aria-pressed',pagina==='config');
+  const s=document.getElementById('situacao');if(s)s.innerHTML=situacao(); // the rest of the footer stays as it is
   desenhaLista();return;
  }
  document.getElementById('painel').className='';
@@ -514,7 +522,7 @@ function desenha(){
   ${E.plano?'':seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos')}</div>`:`<div class="titulo">${T('Energia e tela','Power and display')}</div>${E.temSamsung?seg(MODOS.map((n,i)=>[i,n]),E.modo,'modo','modos'):''}`}
   ${fontes()}${consumo()}</div>${botoes}${folhaTimer()}`);
  document.getElementById('creditos').innerHTML=`<span>WinQuickPanel ${E.versao} · ${T('por','by')} <button class="elo" data-a="projeto" title="${T('Abrir o projeto no GitHub','Open the project on GitHub')}">lealbbruno</button></span>`+(E.nova==='baixando'?`<span><i class="roda"></i>${T('Atualizando... o painel abre de novo sozinho','Updating... the panel opens again by itself')}</span>`:E.nova==='falhou'?`<button class="elo" data-a="novapagina">${T('Não deu para atualizar. Abrir a página de download',"Couldn't update. Open the download page")}</button>`:E.nova==='nova'?`<button class="nova" data-a="novaversao" title="${T('Baixa e instala a versão nova sozinho','Downloads and installs the new version by itself')}">${ic('E896')}${E.novaVersao?T('Atualizar para','Update to')+' '+esc(E.novaVersao):T('Atualizar','Update')}</button>`:E.nova==='procurando'?`<span>${T('Procurando...','Checking...')}</span>`:`<button class="elo" data-a="procurar">${E.nova==='atual'?T('Já é a versão mais nova','This is the latest version'):E.nova==='erro'?T('Não deu para verificar. Tentar de novo',"Couldn't check. Try again"):T('Procurar atualização','Check for updates')}</button>`);
- document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><button class="ic" data-a="pagina" data-v="config" aria-pressed="false" title="${T('Configurações','Settings')}" aria-label="${T('Configurações','Settings')}">${ic('E713')}</button><span>${E.aviso||(!E.temSamsung||Object.keys(E.samsung).length?'':T('Botões apagados: estado ainda não lido','Dimmed buttons: state not read yet'))}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
+ document.getElementById('rodape').innerHTML=`${E.temBateria?`<span class="energia">${bateria(E.bateria,E.tomada)}<b>${E.bateria}%</b></span>`:''}<span class="opcao" title="${T('Shift ou Alt + clique nos ícones da barra abre o painel do Windows','Shift or Alt + click on the taskbar icons opens the Windows panel')}"><button class="sw ${E.desvio?'on':''}" data-a="desvio" aria-label="${T('Abrir pelos ícones da barra','Open from the taskbar icons')}"></button>${T('Abrir pelo Wi-Fi/volume/bateria','Open from Wi-Fi/volume/battery')}</span><button class="ic" data-a="pagina" data-v="config" aria-pressed="false" title="${T('Configurações','Settings')}" aria-label="${T('Configurações','Settings')}">${ic('E713')}</button><span id="situacao">${situacao()}</span><span id="resumoRede" style="margin-left:auto"></span>${E.temSamsung?`<button class="ic" data-a="ler" title="${T('Ler o estado das funções da Samsung','Read the state of the Samsung features')}">${ic('E72C')}</button>`:''}`;
  mostrarRede();
  reservar();
  requestAnimationFrame(()=>{if(pagina)return;alturaPrincipal=document.getElementById('painel').offsetHeight;
@@ -680,6 +688,7 @@ function paginaConfig(b){
  const a=b.dataset.a,v=b.dataset.v;
  if(a==='noite')return 'ms-settings:nightlight';
  if(a==='escuro')return 'ms-settings:colors';
+ if(a==='aviao')return 'ms-settings:network-airplanemode';
  if(a==='radio'||a==='pagina')return v==='wifi'?'ms-settings:network-wifi':'ms-settings:bluetooth';
  if(a==='samsung'||a==='hdr'||a==='modo')return 'samsungsettings15:-Go-PerformanceMode';
  if(a==='midia')return null;
@@ -736,7 +745,7 @@ document.addEventListener('click',e=>{
  if(a==='radio'){const alvo=b.closest('.split')||b;alvo.classList.toggle('on');sujo=true}
  if(a==='telaselo'){E.config.telasElo=!ligadas();baseTelas=null;sujo=true;desenha()}
  if(a==='cfg'){b.classList.toggle('on');sujo=true}
- if(a==='escuro'||a==='noite'||a==='desvio'||a==='plano'){b.classList.toggle('on');sujo=true}
+ if(a==='escuro'||a==='noite'||a==='aviao'||a==='desvio'||a==='plano'){b.classList.toggle('on');sujo=true}
  enviar({a:b.dataset.a,v:b.dataset.v});
 });
 document.addEventListener('input',e=>{

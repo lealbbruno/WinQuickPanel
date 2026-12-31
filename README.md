@@ -10,7 +10,7 @@ One click turns each feature on or off without opening Settings. Right-click a b
 
 ## Features
 
-- **Connections:** Wi-Fi and Bluetooth on/off, connect, forget and remove from the list, device battery levels
+- **Connections:** Wi-Fi and Bluetooth on/off, airplane mode (the same switch as in Windows), connect, forget and remove from the list, device battery levels
 - **Music:** cover, title, time and source of what is playing, with playback buttons
 - **Sound:** choose the output device (speakers, headphones, monitor), main volume and volume per app, mute by clicking the icon
 - **Brightness for every screen:** the laptop panel, external monitors over DDC/CI and, with HDR on, the brightness of SDR content. A gear shows the monitor and SDR sliders apart, and a chain links the screens so they move together, keeping the difference between them
